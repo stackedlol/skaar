@@ -1,0 +1,245 @@
+/* skaar.lol. GPLv2 or later. Same bones as andrewhunter.lol: black stage, lowercase serif, one list. */
+:root {
+  --ink: #ebe6db;
+  --dim: rgba(235, 230, 219, 0.78);
+  --soft: rgba(235, 230, 219, 0.5);
+  --faint: rgba(235, 230, 219, 0.36);
+  --rule: rgba(235, 230, 219, 0.22);
+  --gold: #d4a84b;
+  --serif: "Times New Roman", Times, serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { background: #000; }
+
+body {
+  color: var(--ink);
+  font: 16px/1.5 var(--serif);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  min-height: 100svh;
+  overflow-x: hidden;
+}
+
+::selection { background: var(--gold); color: #000; }
+
+#lab {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+main {
+  position: relative;
+  z-index: 1;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 2rem 1.25rem 4rem;
+}
+
+/* A dark pool behind the text so the lab never fights it. */
+main::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 26rem 20rem at 50% 50%, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.55) 45%, transparent 75%);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+/* The mark: the README's gold under a halftone, cut by the logo. It leans toward the pointer. */
+.mark {
+  height: 92px;
+  aspect-ratio: 1024 / 756;
+  background:
+    radial-gradient(circle, #f6e9c8 0 0.7px, transparent 1px) 0 0 / 3px 3px,
+    radial-gradient(circle, #0a0806 0 0.7px, transparent 1px) 1.5px 1.5px / 3px 3px,
+    linear-gradient(160deg, #f3dfa6 0%, #d4a84b 42%, #7d5c1f 76%, #1d150a 100%);
+  background-blend-mode: overlay, overlay, normal;
+  -webkit-mask: url("mark.png") center / contain no-repeat;
+  mask: url("mark.png") center / contain no-repeat;
+  transform: perspective(600px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 600ms var(--ease);
+  margin-bottom: 0.15rem;
+}
+
+.list {
+  list-style: none;
+  max-width: 242px;
+  width: 100%;
+  font-size: 0.95rem;
+  color: var(--dim);
+  text-transform: lowercase;
+}
+
+.list li {
+  position: relative;
+  white-space: nowrap;
+  padding-left: 0.9rem;
+  margin-bottom: 0.2rem;
+  line-height: 1.45;
+}
+
+/* Every bullet spans the same width, like the original. */
+.list li:not(.head) {
+  text-align: justify;
+  text-align-last: justify;
+  cursor: default;
+  transition: color 300ms var(--ease);
+}
+
+.list li:not(.head)::before {
+  content: "•";
+  position: absolute;
+  left: 0;
+  color: var(--soft);
+  transition: color 300ms var(--ease);
+}
+
+.list li.active { color: var(--ink); }
+.list li.active::before { color: var(--gold); }
+
+.list .head {
+  padding-left: 0;
+  text-align: center;
+  padding-bottom: 0.55rem;
+  margin-bottom: 0.6rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.list li:last-child {
+  margin-bottom: 0;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+h1 {
+  display: inline;
+  font: inherit;
+  font-weight: 400;
+  color: var(--ink);
+}
+
+.sub {
+  color: var(--soft);
+  font-style: italic;
+}
+
+.list a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  transition: opacity 200ms var(--ease);
+}
+
+.list a:hover { opacity: 0.7; }
+
+.glyph {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-right: 0.3em;
+  vertical-align: -0.08em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.glyph .fill { fill: currentColor; stroke: none; }
+.list li.active .glyph { color: var(--gold); }
+
+/* The install line: one click copies it. */
+.get {
+  appearance: none;
+  border: 0;
+  background: none;
+  cursor: copy;
+  margin-top: 0;
+  font: 11px/1.4 var(--mono);
+  letter-spacing: 0.01em;
+  color: var(--dim);
+  padding: 0.35rem 0.1rem;
+  white-space: nowrap;
+  transition: color 300ms var(--ease);
+}
+
+.get:hover, .get:focus-visible { color: var(--ink); outline: none; }
+.get .prompt { color: var(--gold); margin-right: 0.35em; }
+.get .copied {
+  display: inline-block;
+  min-width: 4.5em;
+  margin-left: 0.9em;
+  text-align: left;
+  color: var(--faint);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.contact {
+  color: var(--soft);
+  font-size: 0.8rem;
+  display: flex;
+  gap: 0.5rem;
+  margin-top: -0.35rem;
+}
+
+.contact a {
+  color: inherit;
+  text-decoration: none;
+  transition: color 200ms var(--ease);
+}
+
+.contact a:hover { color: var(--ink); }
+
+a:focus-visible, .list li:focus-visible { outline: 1px solid var(--gold); outline-offset: 3px; }
+
+/* The lab's corner readout: figure on the left, a live number on the right. */
+.hud {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.1rem 1.4rem;
+  font: 11px/1 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--faint);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A black chip under each label keeps it legible over any floor. */
+.hud span:not(:empty) { background: #000; padding: 4px 6px; margin: -4px -6px; }
+
+@media (max-width: 420px) {
+  .list { font-size: 0.95rem; }
+  .get { font-size: 11px; }
+  .mark { height: 84px; }
+  .hud { padding: 0.9rem 1rem; font-size: 10px; letter-spacing: 0.1em; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mark { transition: none; }
+}

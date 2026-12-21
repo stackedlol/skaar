@@ -10,6 +10,8 @@ An open-source aim trainer and movement shooter. Early development, public, and 
   you pick per mode alongside classic physics.
 - **Tactical mode** (planned): a rifle and a pistol, data-driven recoil, spread and
   counter-strafing.
+- **Surf**: a small surf / bhop game in foggy ramps that runs in a terminal or in a window
+  over your IDE. Playable now: see [Play surf](#play-surf).
 
 Runs on its own free assets. No Quake III data needed.
 
@@ -27,6 +29,18 @@ Then play with `skaar` from any terminal. On a Mac, if Apple's Command Line Tool
 popup appears, let it finish and run `./install.sh` again. `skaar update` gets the
 latest version. Expect rough edges; crash reports land in `logs/` (`skaar crash`).
 
+## Play surf
+
+macOS or Linux, one line, no engine build:
+
+```sh
+curl -fsSL https://skaar.lol/surf | sh
+```
+
+Then type `surf`. It fetches only the surf folder (about 3 MB), builds it and puts `surf` on
+your PATH. Run it again to update. Already cloned the repo? `game/surf/surf install` does the
+same. Maps and controls: [docs/surf.md](docs/surf.md).
+
 ## Developing
 
 ```sh
@@ -35,7 +49,7 @@ brew install cmake ninja ccache fswatch
 ./scripts/dev.sh        # launch into the test room
 ```
 
-[Build notes](docs/build-macos.md) · [Scenarios](docs/scenarios.md) · [Dev loop](docs/dev-loop.md) · [Project brief](docs/BRIEF.md) · [Assets](docs/assets.md)
+[Build notes](docs/build-macos.md) · [Scenarios](docs/scenarios.md) · [Surf](docs/surf.md) · [Dev loop](docs/dev-loop.md) · [Project brief](docs/BRIEF.md) · [Assets](docs/assets.md) · [Site](site/README.md)
 
 ## Acknowledgments
 

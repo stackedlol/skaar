@@ -1,0 +1,613 @@
+// skaar.lol: the lab behind the page. GPLv2 or later.
+// A tiny software renderer drawn in 4x4 ordered dither, the same look as surf's own frames.
+// Each line of the list is a specimen: hover or tap it to load it, click the scene to poke it, or press 1-4.
+
+const canvas = document.getElementById('lab');
+const ctx = canvas.getContext('2d');
+const figEl = document.getElementById('fig');
+const readoutEl = document.getElementById('readout');
+const panel = document.querySelector('.panel');
+const mark = document.querySelector('.mark');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const verb = matchMedia('(pointer: coarse)').matches ? 'tap' : 'click';
+
+// ---------------------------------------------------------------- pixels
+
+const BAYER = new Float32Array([0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16));
+const rgba = (r, g, b, a) => ((a << 24) | (b << 16) | (g << 8) | r) >>> 0;
+const CREAM = 0;
+const GOLD = 1;
+const COLORS = [rgba(0xeb, 0xe6, 0xdb, 84), rgba(0xd4, 0xa8, 0x4b, 170)];
+
+let W = 0;
+let H = 0;
+let F = 1; // focal length in canvas pixels
+let image = null;
+let buf = null;
+let zbuf = null;
+
+// ---------------------------------------------------------------- triangles for this frame
+
+let T = new Float32Array(9 * 2048);
+let TA = new Float32Array(2048); // albedo
+let TC = new Uint8Array(2048); // colour index
+let nTri = 0;
+
+function tri(ax, ay, az, bx, by, bz, cx, cy, cz, alb, col) {
+  if (nTri === TA.length) {
+    const t = new Float32Array(T.length * 2); t.set(T); T = t;
+    const a = new Float32Array(TA.length * 2); a.set(TA); TA = a;
+    const c = new Uint8Array(TC.length * 2); c.set(TC); TC = c;
+  }
+  const o = nTri * 9;
+  T[o] = ax; T[o + 1] = ay; T[o + 2] = az;
+  T[o + 3] = bx; T[o + 4] = by; T[o + 5] = bz;
+  T[o + 6] = cx; T[o + 7] = cy; T[o + 8] = cz;
+  TA[nTri] = alb;
+  TC[nTri] = col;
+  nTri++;
+}
+
+function quad(a, b, c, d, alb = 1, col = CREAM) {
+  tri(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], alb, col);
+  tri(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2], alb, col);
+}
+
+function box(x0, y0, z0, x1, y1, z1, alb = 1, col = CREAM) {
+  const p = (x, y, z) => [x ? x1 : x0, y ? y1 : y0, z ? z1 : z0];
+  quad(p(0, 0, 0), p(1, 0, 0), p(1, 1, 0), p(0, 1, 0), alb, col); // front
+  quad(p(0, 0, 1), p(0, 1, 1), p(1, 1, 1), p(1, 0, 1), alb, col); // back
+  quad(p(0, 0, 0), p(0, 1, 0), p(0, 1, 1), p(0, 0, 1), alb, col); // left
+  quad(p(1, 0, 0), p(1, 0, 1), p(1, 1, 1), p(1, 1, 0), alb, col); // right
+  quad(p(0, 1, 0), p(1, 1, 0), p(1, 1, 1), p(0, 1, 1), alb, col); // top
+  quad(p(0, 0, 0), p(0, 0, 1), p(1, 0, 1), p(1, 0, 0), alb, col); // bottom
+}
+
+// A surf ramp: a long triangular prism, apex up, its faces laid in tiles that alternate in tone.
+function wedge(x, y, z0, z1, hw, ht, tiles = 8, alb = 1, col = CREAM) {
+  for (let i = 0; i < tiles; i++) {
+    const za = z0 + ((z1 - z0) * i) / tiles, zb = z0 + ((z1 - z0) * (i + 1)) / tiles;
+    const a = alb * (i % 2 ? 0.8 : 1);
+    quad([x - hw, y, za], [x, y + ht, za], [x, y + ht, zb], [x - hw, y, zb], a, col);
+    quad([x, y + ht, za], [x + hw, y, za], [x + hw, y, zb], [x, y + ht, zb], a, col);
+  }
+  tri(x - hw, y, z0, x, y + ht, z0, x + hw, y, z0, alb, col);
+  tri(x - hw, y, z1, x, y + ht, z1, x + hw, y, z1, alb, col);
+}
+
+// Turn the camera to look at a point.
+function lookAt(x, y, z) {
+  const dx = x - cam.x, dy = y - cam.y, dz = z - cam.z;
+  cam.yaw = Math.atan2(dx, dz);
+  cam.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+}
+
+// Unit icosphere, subdivided once: 80 faces.
+const SPHERE = (() => {
+  const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; };
+  const mid = (a, b) => norm([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]);
+  const t = (1 + Math.sqrt(5)) / 2;
+  const v = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t],
+    [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map(norm);
+  const f = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6],
+    [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+  const out = [];
+  for (const [i, j, k] of f) {
+    const a = v[i], b = v[j], c = v[k];
+    const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+    out.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]);
+  }
+  return out;
+})();
+
+function sphere(x, y, z, r, alb = 1, col = CREAM) {
+  for (const [a, b, c] of SPHERE) {
+    tri(x + a[0] * r, y + a[1] * r, z + a[2] * r, x + b[0] * r, y + b[1] * r, z + b[2] * r,
+      x + c[0] * r, y + c[1] * r, z + c[2] * r, alb, col);
+  }
+}
+
+// ---------------------------------------------------------------- camera and renderer
+
+const cam = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
+const NEAR = 4;
+const LIGHT = (() => { const v = [-0.5, 0.78, -0.42]; const l = Math.hypot(...v); return v.map((c) => c / l); })();
+let fogNear = 200;
+let fogFar = 6000;
+let fade = 1; // dissolve between specimens
+
+// The last frame's view, for hit tests.
+let cyw = 1, syw = 0, cp = 1, sp = 0, cr = 1, sr = 0;
+
+function toView(x, y, z, out, o) {
+  const dx = x - cam.x, dy = y - cam.y, dz = z - cam.z;
+  const x1 = dx * cyw - dz * syw;
+  const z1 = dx * syw + dz * cyw;
+  const y2 = dy * cp - z1 * sp;
+  const z2 = dy * sp + z1 * cp;
+  out[o] = x1 * cr - y2 * sr;
+  out[o + 1] = x1 * sr + y2 * cr;
+  out[o + 2] = z2;
+}
+
+const P = new Float32Array(3);
+function project(x, y, z) {
+  toView(x, y, z, P, 0);
+  if (P[2] < NEAR) return null;
+  return { x: W / 2 + (P[0] * F) / P[2], y: H / 2 - (P[1] * F) / P[2], z: P[2] };
+}
+
+const V = new Float32Array(9);
+const C = new Float32Array(12);
+const S = new Float32Array(12);
+
+function render() {
+  buf.fill(0);
+  zbuf.fill(0);
+  cyw = Math.cos(cam.yaw); syw = Math.sin(cam.yaw);
+  cp = Math.cos(cam.pitch); sp = Math.sin(cam.pitch);
+  cr = Math.cos(cam.roll); sr = Math.sin(cam.roll);
+
+  // The light is fixed in the world: rotate it into view space once.
+  const lx0 = LIGHT[0] * cyw - LIGHT[2] * syw;
+  const lz0 = LIGHT[0] * syw + LIGHT[2] * cyw;
+  const ly1 = LIGHT[1] * cp - lz0 * sp;
+  const Lz = LIGHT[1] * sp + lz0 * cp;
+  const Lx = lx0 * cr - ly1 * sr;
+  const Ly = lx0 * sr + ly1 * cr;
+  const fogInv = 1 / (fogFar - fogNear);
+
+  for (let i = 0; i < nTri; i++) {
+    const o = i * 9;
+    toView(T[o], T[o + 1], T[o + 2], V, 0);
+    toView(T[o + 3], T[o + 4], T[o + 5], V, 3);
+    toView(T[o + 6], T[o + 7], T[o + 8], V, 6);
+    const z0 = V[2], z1 = V[5], z2 = V[8];
+    if (z0 < NEAR && z1 < NEAR && z2 < NEAR) continue;
+    if (z0 > fogFar && z1 > fogFar && z2 > fogFar) continue;
+
+    // Two-sided flat shading: the normal always faces the camera.
+    const ux = V[3] - V[0], uy = V[4] - V[1], uz = V[5] - V[2];
+    const vx = V[6] - V[0], vy = V[7] - V[1], vz = V[8] - V[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const nl = Math.hypot(nx, ny, nz);
+    if (nl === 0) continue;
+    nx /= nl; ny /= nl; nz /= nl;
+    if (nx * V[0] + ny * V[1] + nz * V[2] > 0) { nx = -nx; ny = -ny; nz = -nz; }
+    const lam = nx * Lx + ny * Ly + nz * Lz;
+    const shade = TA[i] * (0.24 + 0.76 * (lam > 0 ? lam : 0)) * fade;
+    if (shade <= 0.02) continue;
+
+    // Clip against the near plane (Sutherland-Hodgman, one plane: 3 in, at most 4 out).
+    let n = 0;
+    for (let k = 0; k < 3; k++) {
+      const a = k * 3, b = ((k + 1) % 3) * 3;
+      const za = V[a + 2], zb = V[b + 2];
+      const ina = za >= NEAR, inb = zb >= NEAR;
+      if (ina) { C[n * 3] = V[a]; C[n * 3 + 1] = V[a + 1]; C[n * 3 + 2] = za; n++; }
+      if (ina !== inb) {
+        const t = (NEAR - za) / (zb - za);
+        C[n * 3] = V[a] + (V[b] - V[a]) * t;
+        C[n * 3 + 1] = V[a + 1] + (V[b + 1] - V[a + 1]) * t;
+        C[n * 3 + 2] = NEAR;
+        n++;
+      }
+    }
+    for (let k = 0; k < n; k++) {
+      const z = C[k * 3 + 2];
+      S[k * 3] = W / 2 + (C[k * 3] * F) / z;
+      S[k * 3 + 1] = H / 2 - (C[k * 3 + 1] * F) / z;
+      S[k * 3 + 2] = 1 / z;
+    }
+    const col = COLORS[TC[i]];
+    raster(S[0], S[1], S[2], S[3], S[4], S[5], S[6], S[7], S[8], shade, col, fogInv);
+    if (n === 4) raster(S[0], S[1], S[2], S[6], S[7], S[8], S[9], S[10], S[11], shade, col, fogInv);
+  }
+  ctx.putImageData(image, 0, 0);
+}
+
+// Scanline fill with a 1/z depth buffer. Fog fades to black, and the dither turns light into pixel density.
+function raster(ax, ay, az, bx, by, bz, cx, cy, cz, shade, color, fogInv) {
+  let t;
+  if (ay > by) { t = ax; ax = bx; bx = t; t = ay; ay = by; by = t; t = az; az = bz; bz = t; }
+  if (ay > cy) { t = ax; ax = cx; cx = t; t = ay; ay = cy; cy = t; t = az; az = cz; cz = t; }
+  if (by > cy) { t = bx; bx = cx; cx = t; t = by; by = cy; cy = t; t = bz; bz = cz; cz = t; }
+  const dyAC = cy - ay;
+  if (dyAC <= 0) return;
+  const y0 = Math.max(0, Math.ceil(ay));
+  const y1 = Math.min(H, Math.ceil(cy));
+  const far = fogFar;
+  for (let y = y0; y < y1; y++) {
+    const s = (y - ay) / dyAC;
+    let xl = ax + (cx - ax) * s;
+    let zl = az + (cz - az) * s;
+    let xr, zr;
+    if (y < by) {
+      const d = by - ay; const q = d > 0 ? (y - ay) / d : 0;
+      xr = ax + (bx - ax) * q; zr = az + (bz - az) * q;
+    } else {
+      const d = cy - by; const q = d > 0 ? (y - by) / d : 0;
+      xr = bx + (cx - bx) * q; zr = bz + (cz - bz) * q;
+    }
+    if (xl > xr) { t = xl; xl = xr; xr = t; t = zl; zl = zr; zr = t; }
+    const x0 = Math.max(0, Math.ceil(xl));
+    const x1 = Math.min(W, Math.ceil(xr));
+    if (x0 >= x1) continue;
+    const dz = xr > xl ? (zr - zl) / (xr - xl) : 0;
+    let iz = zl + (x0 - xl) * dz;
+    let idx = y * W + x0;
+    const row = (y & 3) << 2;
+    for (let x = x0; x < x1; x++, idx++, iz += dz) {
+      if (iz <= zbuf[idx]) continue;
+      zbuf[idx] = iz;
+      let f = (far - 1 / iz) * fogInv;
+      if (f > 1) f = 1;
+      buf[idx] = f > 0 && shade * f * f > BAYER[row | (x & 3)] ? color : 0;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- helpers
+
+const hash = (k) => { const x = Math.sin(k * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+const fmt = (n) => Math.round(n).toLocaleString('en-US');
+// Half the panel's width in canvas pixels, so targets spawn beside the text, not under it.
+const panelHalf = () => ((panel.getBoundingClientRect().width / 2 + 24) * W) / innerWidth;
+
+// A dark floor laid in tiles, so it reads as a surface going away and not as noise.
+function floor(y, x0, x1, z0, z1, size, alb) {
+  for (let x = x0; x < x1; x += size) {
+    for (let z = z0; z < z1; z += size) {
+      const a = ((Math.round((x - x0) / size) + Math.round((z - z0) / size)) & 1) ? alb : alb * 0.6;
+      quad([x, y, z], [x + size, y, z], [x + size, y, z + size], [x, y, z + size], a);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- specimens
+
+// 01: aim range. Spheres float beside the text; click them.
+const aim = {
+  fig: 'fig. 01 — aim range',
+  fog: [0, 3800],
+  targets: [],
+  hits: 0,
+  shots: 0,
+  spawn(i) {
+    const z = 520 + Math.random() * 480;
+    const side = i % 2 ? 1 : -1;
+    const ph = panelHalf();
+    const room = Math.max(30, W / 2 - ph - 40);
+    const sx = side * (ph + 20 + Math.random() * room);
+    const sy = (Math.random() * 1.3 - 0.65) * (H / 2) * 0.8;
+    return { x: (sx * z) / F, y: (-sy * z) / F, z, r: 22 + Math.random() * 10, ph: Math.random() * 6.28, pop: 0 };
+  },
+  enter() {
+    if (!this.targets.length) for (let i = 0; i < 6; i++) this.targets.push(this.spawn(i));
+  },
+  frame(t, dt) {
+    cam.x = 0; cam.y = 0; cam.z = 0; cam.yaw = 0; cam.pitch = 0; cam.roll = 0;
+    floor(-260, -1500, 1500, 0, 3600, 300, 0.22);
+    quad([-1500, -260, 0], [-1500, 700, 0], [-1500, 700, 3600], [-1500, -260, 3600], 0.3);
+    quad([1500, -260, 0], [1500, -260, 3600], [1500, 700, 3600], [1500, 700, 0], 0.3);
+    this.targets.forEach((g, i) => {
+      if (g.pop > 0) {
+        g.pop -= dt * 2.6;
+        if (g.pop <= 0) { this.targets[i] = this.spawn(i); return; }
+        sphere(g.x, g.y, g.z, g.r * (1 + (1 - g.pop) * 0.7), g.pop, GOLD);
+        return;
+      }
+      const x = g.x + Math.sin(t * 0.5 + g.ph) * 18;
+      const y = g.y + Math.sin(t * 0.9 + g.ph * 2) * 12;
+      sphere(x, y, g.z, g.r, 1);
+    });
+  },
+  poke(sx, sy) {
+    this.shots++;
+    for (const g of this.targets) {
+      if (g.pop > 0) continue;
+      const p = project(g.x + Math.sin(clock * 0.5 + g.ph) * 18, g.y + Math.sin(clock * 0.9 + g.ph * 2) * 12, g.z);
+      if (!p) continue;
+      const r = (g.r * F) / p.z + 2;
+      if ((sx - p.x) ** 2 + (sy - p.y) ** 2 <= r * r) { g.pop = 1; this.hits++; return; }
+    }
+  },
+  readout() {
+    if (!this.shots) return `${verb} the spheres`;
+    return `hits ${this.hits} · ${Math.round((100 * this.hits) / this.shots)}%`;
+  },
+};
+
+// 02: movement lab. Bunny hops down a parking deck; click to double jump.
+const move = {
+  fig: 'fig. 02 — movement lab',
+  fog: [0, 5200],
+  z: 0,
+  v: 480,
+  boost: 0,
+  poked: false,
+  top: (k) => -64 - hash(k) * 36,
+  frame(t, dt) {
+    const GAP = 340;
+    this.v = 560 + 200 * Math.sin(t * 0.23) + this.boost * 2;
+    this.boost *= Math.exp(-dt * 1.6);
+    this.z += this.v * dt;
+    const k = Math.floor(this.z / GAP);
+    const u = this.z / GAP - k;
+    for (let j = k - 1; j <= k + 15; j++) {
+      const z = j * GAP;
+      box(-56, -900, z - 56, 56, this.top(j), z + 56, 1);
+      if (j % 2 === 0) {
+        box(-470, -900, z - 30, -410, 520, z + 30, 0.7);
+        box(410, -900, z - 30, 470, 520, z + 30, 0.7);
+        box(-470, 480, z - 22, 470, 520, z + 22, 0.55);
+      }
+    }
+    const hop = 46 + this.boost;
+    const phase = (k + u) * Math.PI;
+    cam.x = Math.sin(phase) * 22;
+    cam.y = lerp(this.top(k), this.top(k + 1), u) + 64 + hop * 4 * u * (1 - u);
+    cam.z = this.z;
+    cam.yaw = 0.13 * Math.cos(phase);
+    cam.pitch = -0.2;
+    cam.roll = -0.045 * Math.cos(phase);
+  },
+  poke() { this.boost = 70; this.poked = true; },
+  readout() { return `${fmt(this.v)} ups${this.poked ? '' : ` · ${verb} to double jump`}`; },
+};
+
+// 03: tac range. Dummies down a lane; click to fire. The view kicks up, then sways.
+const tac = {
+  fig: 'fig. 03 — tac range',
+  fog: [0, 3600],
+  ammo: 30,
+  reload: 0,
+  kick: 0,
+  sway: 0,
+  hits: 0,
+  shots: 0,
+  dummies: [],
+  // Dummies stand in two lanes either side of the text, at staggered depths.
+  enter() {
+    const ph = panelHalf();
+    this.dummies = [420, 560, 720, 900, 1120, 1400].map((z, i) => {
+      const side = i % 2 ? 1 : -1;
+      const room = Math.max(40, W / 2 - ph - 30);
+      const sx = side * (ph + 10 + hash(i + 7) * room * 0.8);
+      return { x: (sx * z) / F, z, down: 0 };
+    });
+  },
+  frame(t, dt) {
+    this.kick *= Math.exp(-dt * 5);
+    this.sway *= Math.exp(-dt * 5);
+    if (this.reload > 0 && (this.reload -= dt) <= 0) { this.reload = 0; this.ammo = 30; }
+    cam.x = 0; cam.y = 64; cam.z = 0;
+    cam.yaw = this.sway; cam.pitch = 0.12 + this.kick; cam.roll = 0;
+    floor(0, -2400, 2400, 0, 3600, 300, 0.22);
+    for (let z = 260; z < 3400; z += 420) {
+      box(-700, 0, z, -560, 46, z + 220, 0.8);
+      box(560, 0, z + 140, 700, 46, z + 360, 0.8);
+    }
+    box(-180, 0, 520, -60, 90, 580, 0.9);
+    box(260, 0, 1180, 400, 120, 1240, 0.9);
+    for (const d of this.dummies) {
+      if (d.down > 0) d.down -= dt * 0.7;
+      const sink = d.down > 0 ? Math.min(1, d.down * 3) * 120 : 0;
+      const col = d.down > 0.5 ? GOLD : CREAM;
+      box(d.x - 14, -sink, d.z - 10, d.x + 14, 40 - sink, d.z + 10, 0.9, col);
+      box(d.x - 20, 40 - sink, d.z - 12, d.x + 20, 96 - sink, d.z + 12, 1, col);
+      box(d.x - 10, 100 - sink, d.z - 10, d.x + 10, 120 - sink, d.z + 10, 1, col);
+    }
+  },
+  poke(sx, sy) {
+    if (this.reload > 0) return;
+    this.shots++;
+    for (const d of this.dummies) {
+      if (d.down > 0) continue;
+      const p = project(d.x, 70, d.z);
+      if (!p) continue;
+      const hx = (24 * F) / p.z, hy = (62 * F) / p.z;
+      if (Math.abs(sx - p.x) <= hx && Math.abs(sy - p.y + (12 * F) / p.z) <= hy) { d.down = 1; this.hits++; break; }
+    }
+    const n = 30 - this.ammo;
+    this.kick += n < 9 ? 0.016 : 0.004;
+    this.sway += n < 9 ? 0 : Math.sin(n * 0.8) * 0.012;
+    if (--this.ammo === 0) this.reload = 1.6;
+  },
+  readout() {
+    if (!this.shots) return `${verb} to fire`;
+    return this.reload > 0 ? `reloading · hits ${this.hits}` : `${this.ammo} / 30 · hits ${this.hits}`;
+  },
+};
+
+// 04: surf. Ramps fall away into fog; you ride one, fly the gap, catch the next. Your ghost rides ahead in gold.
+// The camera chases from above and outside the slope, so the line of ramps reads.
+const surf = {
+  fig: 'fig. 04 — surf',
+  fog: [0, 9000],
+  z: 0,
+  v: 900,
+  pump: 0,
+  poked: false,
+  L: 1320,
+  RL: 1080,
+  ramp(k) {
+    return { x: Math.sin(k * 1.31) * 380 + (hash(k) - 0.5) * 260, y: -k * 220, side: hash(k + 91) > 0.5 ? 1 : -1, hw: 250, ht: 300 };
+  },
+  // Where a rider sits on ramp k at distance z.
+  ride(z) {
+    const k = Math.floor(z / this.L);
+    const u = z / this.L - k;
+    const a = this.ramp(k), b = this.ramp(k + 1);
+    const s = smooth(0.6, 1, u);
+    const ax = a.x + a.side * a.hw * 0.42, bx = b.x + b.side * b.hw * 0.42;
+    const ay = a.y + a.ht * 0.58, by = b.y + b.ht * 0.58;
+    return { x: lerp(ax, bx, s), y: lerp(ay, by, s) + Math.sin(s * Math.PI) * 90, lean: lerp(a.side, b.side, s), k };
+  },
+  frame(t, dt) {
+    this.v = 980 + 260 * Math.sin(t * 0.19) + this.pump;
+    this.pump *= Math.exp(-dt * 0.9);
+    this.z += this.v * dt;
+    const me = this.ride(this.z);
+    for (let j = me.k - 1; j <= me.k + 7; j++) {
+      const r = this.ramp(j);
+      const z0 = j * this.L, z1 = z0 + this.RL;
+      wedge(r.x, r.y, z0, z1, r.hw, r.ht, 8, 1);
+      box(r.x - 12, r.y - 2600, z0 + 110, r.x + 12, r.y, z0 + 134, 0.6);
+      box(r.x - 12, r.y - 2600, z1 - 134, r.x + 12, r.y, z1 - 110, 0.6);
+    }
+    // You, and your ghost a little ahead in gold.
+    box(me.x - 16, me.y, this.z - 16, me.x + 16, me.y + 72, this.z + 16, 1);
+    const gz = this.z + 520 + Math.sin(t * 0.37) * 260;
+    const g = this.ride(gz);
+    box(g.x - 16, g.y, gz - 16, g.x + 16, g.y + 72, gz + 16, 0.85, GOLD);
+    // A spectator flying alongside, high and to the left, turned a little away so the line runs
+    // up the right of the page instead of through the text.
+    const ahead = this.ride(this.z + 2400);
+    cam.x = me.x - 700;
+    cam.y = me.y + 340;
+    cam.z = this.z - 420;
+    lookAt(ahead.x, ahead.y, this.z + 2400);
+    cam.yaw -= 0.42;
+    cam.pitch += 0.06;
+    cam.roll = 0.03;
+  },
+  poke() { this.pump = 520; this.poked = true; },
+  readout() { return `${fmt(this.v)} ups${this.poked ? '' : ` · ${verb} to pump`}`; },
+};
+
+const scenes = { aim, move, tac, surf };
+const order = ['aim', 'move', 'tac', 'surf'];
+
+// ---------------------------------------------------------------- loop
+
+let current = surf;
+let pending = null;
+let clock = 0;
+let last = 0;
+let hudAt = 0;
+let frameCap = 1000 / 60;
+let slow = 0;
+const look = { x: 0, y: 0, tx: 0, ty: 0 };
+const items = [...document.querySelectorAll('.list li[data-fig]')];
+
+function draw(dt) {
+  nTri = 0;
+  current.frame(clock, dt);
+  look.x += (look.tx - look.x) * Math.min(1, dt * 4);
+  look.y += (look.ty - look.y) * Math.min(1, dt * 4);
+  cam.yaw += look.x * 0.16;
+  cam.pitch -= look.y * 0.1;
+  [fogNear, fogFar] = current.fog;
+  render();
+}
+
+function hud(force) {
+  const now = performance.now();
+  if (!force && now - hudAt < 120) return;
+  hudAt = now;
+  figEl.textContent = (pending || current).fig;
+  readoutEl.textContent = current.readout();
+}
+
+function step(now) {
+  requestAnimationFrame(step);
+  if (now - last < frameCap - 1) return;
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (pending) {
+    fade -= dt * 5;
+    if (fade <= 0) { fade = 0; current = pending; pending = null; current.enter?.(); hud(true); }
+  } else if (fade < 1) {
+    fade = Math.min(1, fade + dt * 3);
+  }
+  clock += dt;
+  const t0 = performance.now();
+  draw(dt);
+  // A slow machine drops to 30 fps rather than stutter.
+  slow = slow * 0.95 + (performance.now() - t0) * 0.05;
+  if (slow > 11) frameCap = 1000 / 30;
+  hud();
+}
+
+function setScene(name) {
+  const next = scenes[name];
+  if (!next) return;
+  for (const li of items) li.classList.toggle('active', li.dataset.fig === name);
+  if (next === (pending || current)) return;
+  if (reduceMotion) { current = next; next.enter?.(); draw(0); hud(true); return; }
+  pending = next === current ? null : next;
+  hud(true);
+}
+
+function resize() {
+  const pixel = Math.max(2, Math.ceil(innerWidth / 840));
+  W = Math.ceil(innerWidth / pixel);
+  H = Math.ceil(innerHeight / pixel);
+  canvas.width = W;
+  canvas.height = H;
+  image = ctx.createImageData(W, H);
+  buf = new Uint32Array(image.data.buffer);
+  zbuf = new Float32Array(W * H);
+  F = Math.min((H / 2) / Math.tan((31 * Math.PI) / 180), (W / 2) / Math.tan((50 * Math.PI) / 180));
+  aim.targets.length = 0;
+  current.enter?.();
+  draw(0);
+}
+
+// ---------------------------------------------------------------- input
+
+for (const li of items) {
+  li.tabIndex = 0;
+  li.addEventListener('pointerenter', () => setScene(li.dataset.fig));
+  li.addEventListener('focus', () => setScene(li.dataset.fig));
+  li.addEventListener('click', (e) => { if (!e.target.closest('a')) setScene(li.dataset.fig); });
+}
+
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const i = '1234'.indexOf(e.key);
+  if (i >= 0) setScene(order[i]);
+});
+
+addEventListener('pointermove', (e) => {
+  const x = e.clientX / innerWidth - 0.5;
+  const y = e.clientY / innerHeight - 0.5;
+  look.tx = x;
+  look.ty = y;
+  mark.style.setProperty('--ry', `${(x * 18).toFixed(2)}deg`);
+  mark.style.setProperty('--rx', `${(-y * 14).toFixed(2)}deg`);
+});
+
+addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || panel.contains(e.target)) return;
+  current.poke?.((e.clientX * W) / innerWidth, (e.clientY * H) / innerHeight);
+  if (reduceMotion) draw(0);
+  hud(true);
+});
+
+const get = document.querySelector('.get');
+const copied = get.querySelector('.copied');
+get.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(get.dataset.copy);
+    copied.textContent = 'copied';
+  } catch {
+    getSelection().selectAllChildren(get);
+    copied.textContent = 'press copy';
+  }
+  clearTimeout(get.timer);
+  get.timer = setTimeout(() => { copied.textContent = ''; }, 1600);
+});
+
+// skaar.lol/#aim opens on that specimen.
+const start = order.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'surf';
+current = scenes[start];
+addEventListener('hashchange', () => setScene(location.hash.slice(1)));
+addEventListener('resize', resize);
+resize();
+setScene(start);
+hud(true);
+if (!reduceMotion) requestAnimationFrame((now) => { last = now; step(now); });

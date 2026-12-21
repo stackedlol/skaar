@@ -1,0 +1,63 @@
+#!/bin/sh
+# SURF installer, served at https://skaar.lol/surf
+#
+#   curl -fsSL https://skaar.lol/surf | sh
+#
+# Fetches only the surf part of the Skaar repo (a shallow, sparse clone: about 3 MB, not the whole engine),
+# builds it and puts a `surf` command on your PATH. Run it again to update. Nothing runs as root.
+#
+#   SURF_DIR   where the source goes   (default: ~/.local/share/skaar-surf-src)
+#   SURF_REPO  git URL                 (default: https://github.com/stackedlol/skaar.git)
+#   SURF_REF   branch or tag           (default: main)
+#
+# Uninstall: rm -rf ~/.local/share/skaar-surf-src ~/.local/bin/surf  (best times live in ~/.local/share/skaar-surf)
+# GPLv2 or later. Source: https://github.com/stackedlol/skaar/tree/main/game/surf
+
+# Everything is inside main(), so a half-downloaded script runs nothing.
+main() {
+    set -eu
+    repo=${SURF_REPO:-https://github.com/stackedlol/skaar.git}
+    ref=${SURF_REF:-main}
+    dir=${SURF_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/skaar-surf-src}
+    paths="game/surf code/thirdparty/SDL2-2.32.8/include code/thirdparty/libs/macos"
+
+    say() { printf '\033[1msurf:\033[0m %s\n' "$*"; }
+    die() { printf '\033[1;31msurf:\033[0m %s\n' "$*" >&2; exit 1; }
+
+    case $(uname -s) in
+        Darwin)
+            # git and c++ are stubs until the Command Line Tools are installed.
+            if ! xcode-select -p >/dev/null 2>&1; then
+                xcode-select --install >/dev/null 2>&1 || true
+                die "install Apple's Command Line Tools (a window just opened), then run this again"
+            fi ;;
+        Linux) ;;
+        *) die "$(uname -s) isn't supported yet: macOS and Linux only" ;;
+    esac
+    command -v git >/dev/null 2>&1 || die "needs git"
+    command -v "${CXX:-c++}" >/dev/null 2>&1 || die "needs a C++20 compiler (Linux: install g++ or clang)"
+
+    if [ -d "$dir/.git" ]; then
+        say "updating $dir"
+        git -C "$dir" fetch --quiet --depth 1 origin "$ref"
+        git -C "$dir" reset --quiet --hard FETCH_HEAD
+    else
+        say "downloading surf into $dir"
+        mkdir -p "$(dirname "$dir")"
+        git clone --quiet --depth 1 --filter=blob:none --sparse --branch "$ref" "$repo" "$dir"
+    fi
+    # shellcheck disable=SC2086
+    git -C "$dir" sparse-checkout set $paths
+    [ -x "$dir/game/surf/surf" ] || die "no game/surf in $repo ($ref)"
+
+    "$dir/game/surf/surf" build
+    "$dir/game/surf/surf" install
+
+    say "done. Type \`surf\` to play (\`surf here\` plays in this terminal, \`surf help\` lists the rest)."
+    case ":$PATH:" in
+        *":$HOME/.local/bin:"*) ;;
+        *) say "first add ~/.local/bin to your PATH, or run $HOME/.local/bin/surf" ;;
+    esac
+}
+
+main "$@"

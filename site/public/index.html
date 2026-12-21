@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- skaar.lol. GPLv2 or later. Source: https://github.com/stackedlol/skaar/tree/main/site -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>skaar — game &amp; 3d interaction lab</title>
+  <meta name="description" content="An open-source game and 3D interaction lab: an aim range, a movement lab, a tac range and surf. GPLv2, macOS and Linux.">
+  <meta name="theme-color" content="#000000">
+  <meta property="og:title" content="skaar — game & 3d interaction lab">
+  <meta property="og:description" content="Aim range, movement lab, tac range and surf. Open source. Play surf: curl -fsSL https://skaar.lol/surf | sh">
+  <meta property="og:url" content="https://skaar.lol">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="preload" href="mark.png" as="image" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="lab" aria-hidden="true"></canvas>
+
+  <main>
+    <div class="panel">
+      <div class="mark" role="img" aria-label="skaar"></div>
+
+      <ul class="list">
+        <li class="head"><h1>skaar</h1> — <span class="sub">3d interaction lab</span></li>
+        <li data-fig="aim">flick &amp; track in the <a href="https://github.com/stackedlol/skaar/blob/main/docs/scenarios.md"><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><circle cx="8" cy="8" r="1.4" class="fill"/></svg>aim range</a></li>
+        <li data-fig="move">strafe jumps in the <a href="https://github.com/stackedlol/skaar/blob/main/docs/cpm-physics.md"><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 14 Q5 1 8.5 14 Q11 5 14.5 14"/></svg>movement lab</a></li>
+        <li data-fig="tac">recoil &amp; spray on the <a href="https://github.com/stackedlol/skaar/blob/main/docs/weapons.md"><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v4.5M8 10.5V15M1 8h4.5M10.5 8H15"/></svg>tac range</a></li>
+        <li data-fig="surf">ramps, fog &amp; ghosts in <a href="https://github.com/stackedlol/skaar/blob/main/docs/surf.md"><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 13.5 L8 3 L15 13.5 Z"/></svg>surf</a></li>
+      </ul>
+
+      <button class="get" type="button" data-copy="curl -fsSL https://skaar.lol/surf | sh" aria-label="Copy the surf install command">
+        <span class="prompt">$</span> curl -fsSL https://skaar.lol/surf | sh<span class="copied" aria-live="polite"></span>
+      </button>
+
+      <div class="contact">
+        <span>[<a href="https://github.com/stackedlol/skaar">github</a>]</span>
+        <span>[<a href="https://github.com/stackedlol/skaar/tree/main/docs">docs</a>]</span>
+        <span>[<a href="https://x.com/stackedlol">x</a>]</span>
+      </div>
+    </div>
+  </main>
+
+  <div class="hud" aria-hidden="true">
+    <span id="fig">fig. 04 — surf</span>
+    <span id="readout"></span>
+  </div>
+
+  <script type="module" src="lab.js"></script>
+</body>
+</html>
