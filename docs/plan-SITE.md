@@ -23,7 +23,7 @@ The human bought **skaar.lol** for this page.
   install. Dev builds (`cmake -S game/surf ...`) keep it on.
 
 ## Tasks
-1. `site/public/{index.html,style.css,lab.js,mark.png,favicon.svg,surf}`, `site/dev.mjs`.
+1. `site/public/{index.html,style.css,lab.js,mark.png,icon.png,favicon.ico,surf,vercel.json}`, `site/dev.mjs`.
 2. Installer + launcher fallback + `SURF_WERROR`, tested from a scratch clone with and without CMake.
 3. README surf section, `docs/surf.md` install section.
 4. Next: a `skaar surf` subcommand (`scripts/skaar` is skaar-47's).
@@ -35,7 +35,7 @@ deploys when a commit doesn't touch the site, and serves `/surf` as text. The pa
 Chrome at 1440x900 and 390x844 with no console errors. The installer was tested end to end against a scratch repo with
 surf committed: with CMake, without CMake (`PATH=/usr/bin:/bin`), and re-run as an update. The installed build passes
 `surf test`, and the download is 2.3 MB of git data. Dev builds still use `-Werror` and pass `surf test`. Linux is untested.
-`curl -fsSL https://skaar.lol/surf | sh` only works once surf is on GitHub `main` **and** skaar.lol serves `site/public`.
+Checked live the same day: a fresh `curl -fsSL https://skaar.lol/surf | sh` from GitHub installs in about 7 s, and the build passes `surf test`.
 
 ## File claims (parallel sessions, see CLAUDE.md)
 - **site session (2026-12-21)**: `site/**`, `docs/plan-SITE.md`.
