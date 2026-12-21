@@ -376,7 +376,8 @@ const move = {
   readout() { return `${fmt(this.v)} ups${this.poked ? '' : ` · ${verb} to double jump`}`; },
 };
 
-// 03: tac range. Dummies down a lane; click to fire. The view kicks up, then sways.
+// 03: tac range. Dummies down a lane; click to fire. The view kicks up, then sways. A headshot, and every
+// other hit, bursts the dummy into gold fragments that thin out through the dither; it dithers back in.
 const tac = {
   fig: 'fig. 03 — tac range',
   fog: [0, 3600],
@@ -394,7 +395,7 @@ const tac = {
       const side = i % 2 ? 1 : -1;
       const room = Math.max(40, W / 2 - ph - 30);
       const sx = side * (ph + 10 + hash(i + 7) * room * 0.8);
-      return { x: (sx * z) / F, z, down: 0 };
+      return { x: (sx * z) / F, z, down: 0, boom: null, form: 1 };
     });
   },
   frame(t, dt) {
@@ -411,23 +412,73 @@ const tac = {
     box(-180, 0, 520, -60, 90, 580, 0.9);
     box(260, 0, 1180, 400, 120, 1240, 0.9);
     for (const d of this.dummies) {
+      if (d.boom) { this.burst(d, dt); continue; }
+      if (d.form < 1) d.form = Math.min(1, d.form + dt * 1.4);
       if (d.down > 0) d.down -= dt * 0.7;
       const sink = d.down > 0 ? Math.min(1, d.down * 3) * 120 : 0;
       const col = d.down > 0.5 ? GOLD : CREAM;
-      box(d.x - 14, -sink, d.z - 10, d.x + 14, 40 - sink, d.z + 10, 0.9, col);
-      box(d.x - 20, 40 - sink, d.z - 12, d.x + 20, 96 - sink, d.z + 12, 1, col);
-      box(d.x - 10, 100 - sink, d.z - 10, d.x + 10, 120 - sink, d.z + 10, 1, col);
+      const f = d.form * d.form;
+      box(d.x - 14, -sink, d.z - 10, d.x + 14, 40 - sink, d.z + 10, 0.9 * f, col);
+      box(d.x - 20, 40 - sink, d.z - 12, d.x + 20, 96 - sink, d.z + 12, f, col);
+      box(d.x - 10, 100 - sink, d.z - 10, d.x + 10, 120 - sink, d.z + 10, f, col);
     }
+  },
+  // Break a dummy into cubes about the size of a dither cell, pushed away from the shot.
+  explode(d, hitY) {
+    const parts = [];
+    const fill = (x0, y0, z0, x1, y1, z1, nx, ny, nz) => {
+      for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (let k = 0; k < nz; k++) {
+        const x = d.x + lerp(x0, x1, (i + 0.5) / nx), y = lerp(y0, y1, (j + 0.5) / ny), z = d.z + lerp(z0, z1, (k + 0.5) / nz);
+        const n = parts.length + d.z;
+        const dx = x - d.x, dy = y - hitY, dz = z - d.z + 14;
+        const l = Math.hypot(dx, dy, dz) || 1, sp = 300 + hash(n) * 520;
+        parts.push({
+          x, y, z, s: 6 + hash(n + 0.5) * 5,
+          vx: (dx / l) * sp + (hash(n + 0.1) - 0.5) * 160,
+          vy: (dy / l) * sp * 0.6 + 340 + hash(n + 0.2) * 360,
+          vz: (dz / l) * sp * 0.6 + 60 + hash(n + 0.3) * 160,
+          a: hash(n + 0.4) * 6, b: hash(n + 0.6) * 6, wa: (hash(n + 0.7) - 0.5) * 22, wb: (hash(n + 0.8) - 0.5) * 22,
+        });
+      }
+    };
+    fill(-14, 0, -10, 14, 40, 10, 2, 3, 2);
+    fill(-20, 40, -12, 20, 96, 12, 3, 4, 2);
+    fill(-10, 100, -10, 10, 120, 10, 2, 2, 2);
+    d.boom = { t: 0, y: hitY, parts };
+  },
+  burst(d, dt) {
+    const b = d.boom;
+    b.t += dt;
+    // A flash: a shell of light that swells and thins out in a third of a second.
+    if (b.t < 0.4) sphere(d.x, b.y, d.z, 16 + 130 * (1 - (1 - b.t / 0.4) ** 3), 0.95 * (1 - b.t / 0.4) ** 1.5, GOLD);
+    const alb = 1 - smooth(0.4, 2.1, b.t);
+    for (const p of b.parts) {
+      p.vy -= 1150 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      if (p.y < p.s) { p.y = p.s; p.vy *= -0.32; p.vx *= 0.6; p.vz *= 0.6; p.wa *= 0.6; p.wb *= 0.6; }
+      p.a += p.wa * dt; p.b += p.wb * dt;
+      const ca = Math.cos(p.a), sa = Math.sin(p.a), cb = Math.cos(p.b), sb = Math.sin(p.b);
+      // forward (ca·sb, sa, ca·cb) and up (-sa·sb, ca, -sa·cb) stay perpendicular as they tumble
+      obox(p.x, p.y, p.z, -sa * sb, ca, -sa * cb, ca * sb, sa, ca * cb, p.s, p.s, p.s, alb, GOLD);
+    }
+    if (b.t > 2.2) { d.boom = null; d.form = 0; }
   },
   poke(sx, sy) {
     if (this.reload > 0) return;
     this.shots++;
     for (const d of this.dummies) {
-      if (d.down > 0) continue;
+      if (d.down > 0 || d.boom || d.form < 0.6) continue;
       const p = project(d.x, 70, d.z);
       if (!p) continue;
       const hx = (24 * F) / p.z, hy = (62 * F) / p.z;
-      if (Math.abs(sx - p.x) <= hx && Math.abs(sy - p.y + (12 * F) / p.z) <= hy) { d.down = 1; this.hits++; break; }
+      if (Math.abs(sx - p.x) <= hx && Math.abs(sy - p.y + (12 * F) / p.z) <= hy) {
+        this.hits++;
+        const head = project(d.x, 110, d.z);
+        const headshot = head && Math.abs(sx - head.x) <= (12 * F) / head.z && Math.abs(sy - head.y) <= (12 * F) / head.z;
+        if (!reduceMotion && (headshot || this.hits % 2)) this.explode(d, headshot ? 110 : 70 - ((sy - p.y) * p.z) / F);
+        else d.down = 1;
+        break;
+      }
     }
     const n = 30 - this.ammo;
     this.kick += n < 9 ? 0.016 : 0.004;
@@ -457,6 +508,7 @@ const surf = {
   RL: 1480, // ramp length; the rest of the pitch is the gap you fly
   DROP: 300, // each ramp sits this much below the last
   P: 16, // the line repeats every P ramps, so distance can wrap and never lose precision
+  CARVE: (Math.PI * 2 * 10) / (16 * 2000), // ten carves per repeat
   ramp(k) {
     const m = ((k % this.P) + this.P) % this.P;
     return { x: Math.sin((m / this.P) * Math.PI * 2) * 320, y: -k * this.DROP, hw: 230, ht: 330 };
@@ -469,15 +521,26 @@ const surf = {
       const r = this.ramp(kk);
       const d = (zz - kk * this.L) / this.RL;
       // How far down the face from the top: a slow carve, then a climb before the pop off the end.
-      const u = 0.46 + 0.15 * Math.sin(zz * 0.0019 + phase) - 0.2 * smooth(0.72, 1, d);
+      // (The carve's wavelength divides the line's period, so wrapping distance never jumps it.)
+      const u = 0.46 + 0.15 * Math.sin(zz * this.CARVE + phase) - 0.2 * smooth(0.72, 1, d);
       return [r.x - r.hw * u, r.y + r.ht * (1 - u)];
     };
     if (s <= this.RL) { const [x, y] = at(k, z); return { x, y, z, air: 0 }; }
-    const q = (s - this.RL) / (this.L - this.RL);
-    const [x0, y0] = at(k, k * this.L + this.RL);
-    const [x1, y1] = at(k + 1, (k + 1) * this.L);
-    const air = Math.sin(q * Math.PI);
-    return { x: lerp(x0, x1, smooth(0, 1, q)), y: lerp(y0, y1, q * q) + air * 70, z, air };
+    // In the air: a Hermite curve from the take-off to the landing that matches the velocity on
+    // both ramps, so neither the rider nor the camera following them ever jerks.
+    const g = this.L - this.RL, h = 4;
+    const za = k * this.L + this.RL, zb = za + g;
+    const [x0, y0] = at(k, za), [xa, ya] = at(k, za - h);
+    const [x1, y1] = at(k + 1, zb), [xb, yb] = at(k + 1, zb + h);
+    const q = (s - this.RL) / g, q2 = q * q, q3 = q2 * q;
+    const h00 = 2 * q3 - 3 * q2 + 1, h10 = q3 - 2 * q2 + q, h01 = 3 * q2 - 2 * q3, h11 = q3 - q2;
+    const sq = Math.sin(q * Math.PI), air = sq * sq;
+    return {
+      x: h00 * x0 + h10 * ((x0 - xa) / h) * g + h01 * x1 + h11 * ((xb - x1) / h) * g,
+      y: h00 * y0 + h10 * ((y0 - ya) / h) * g + h01 * y1 + h11 * ((yb - y1) / h) * g + air * 80,
+      z,
+      air,
+    };
   },
   // A rider stands on the face, leaning into it, and straightens up in the air.
   rider(p, alb, col) {
@@ -494,10 +557,13 @@ const surf = {
     const r = this.ramp(0), nl = Math.hypot(r.ht, r.hw);
     const nx = (-r.ht / nl) * 3, ny = (r.hw / nl) * 3; // lift off the face
     const tx = (-r.hw / nl) * 34, ty = (-r.ht / nl) * 34; // width, down the face
+    // Sample on a grid fixed in the world, so the ribbon stays put instead of swimming.
     let a = this.pose(z, phase);
-    for (let i = 1; i <= 30; i++) {
-      const b = this.pose(z - i * 80, phase);
-      const f = alb * (1 - i / 31);
+    let zi = Math.floor(z / 80) * 80;
+    for (let i = 0; i < 30; i++, zi -= 80) {
+      const b = this.pose(zi, phase);
+      const f = alb * (1 - (z - zi) / 2400);
+      if (f <= 0) break;
       quad([a.x + nx, a.y + ny, a.z], [b.x + nx, b.y + ny, b.z], [b.x + nx + tx, b.y + ny + ty, b.z],
         [a.x + nx + tx, a.y + ny + ty, a.z], f, col);
       a = b;
@@ -545,18 +611,21 @@ const surf = {
     // so the line runs off into the fog just right of the text.
     // On a tall screen the text fills the middle: come closer and put the line in the lower half.
     const tall = H > W, near = tall ? 0.8 : 1;
-    const want = [me.x - 780 * near, me.y + 700 * near, this.z - 1750 * near];
-    const e = this.eye || (this.eye = { x: want[0], y: want[1], z: want[2] });
-    const kp = 1 - Math.exp(-dt * 2.4);
-    e.x += (want[0] - e.x) * kp;
-    e.y += (want[1] - e.y) * (1 - Math.exp(-dt * 1.6));
-    e.z += (want[2] - e.z) * kp;
+    const want = [me.x - 780 * near, me.y + 700 * near, this.z - 1520 * near];
+    // A critically damped spring: its acceleration is continuous, so landings and pumps read as
+    // weight, never as a jolt. It trails a target moving at v by 2v/w.
+    const w = 3.2;
+    const e = this.eye || (this.eye = { x: want[0], y: want[1], z: want[2] - (2 * this.v) / w, vx: 0, vy: 0, vz: this.v });
+    const sdt = Math.min(dt, 1 / 30);
+    e.vx += (w * w * (want[0] - e.x) - 2 * w * e.vx) * sdt; e.x += e.vx * sdt;
+    e.vy += (w * w * (want[1] - e.y) - 2 * w * e.vy) * sdt; e.y += e.vy * sdt;
+    e.vz += (w * w * (want[2] - e.z) - 2 * w * e.vz) * sdt; e.z += e.vz * sdt;
     cam.x = e.x; cam.y = e.y; cam.z = e.z;
     // Turn with the line ahead, softly, so the curve reads without the camera swinging.
     const turn = Math.atan2(this.pose(this.z + 6000, 0).x - me.x, 6000) * 0.6;
     e.yaw = e.yaw === undefined ? turn : e.yaw + (turn - e.yaw) * (1 - Math.exp(-dt * 1.2));
     cam.yaw = (tall ? 0.2 : -0.27) + e.yaw;
-    cam.pitch = (tall ? 0.27 : -0.27) - (e.y - want[1]) * 0.0002;
+    cam.pitch = (tall ? 0.27 : -0.27) + Math.max(-0.06, Math.min(0.06, e.vy * 0.0001));
     cam.roll = 0.05 + me.air * 0.025;
   },
   poke() { this.pump = 600; this.poked = true; },
@@ -573,7 +642,7 @@ let pending = null;
 let clock = 0;
 let last = 0;
 let hudAt = 0;
-let frameCap = 1000 / 60;
+let frameCap = 0; // ms between frames: none, until drawing proves slow
 let slow = 0;
 const look = { x: 0, y: 0, tx: 0, ty: 0 };
 const items = [...document.querySelectorAll('.list li[data-fig]')];
@@ -616,6 +685,7 @@ function step(now) {
   // A slow machine drops to 30 fps rather than stutter.
   slow = slow * 0.95 + (performance.now() - t0) * 0.05;
   if (slow > 11) frameCap = 1000 / 30;
+  else if (slow > 6 && frameCap < 1000 / 60) frameCap = 1000 / 60;
   hud();
 }
 
