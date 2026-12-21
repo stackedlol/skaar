@@ -40,5 +40,6 @@ Checked live the same day: a fresh `curl -fsSL https://skaar.lol/surf | sh` from
 ## File claims (parallel sessions, see CLAUDE.md)
 - **site session (2026-12-21)**: `site/**`, `docs/plan-SITE.md`.
 - Taken over from the surf session (finished 2026-12-19, no session active since): `game/surf/surf`,
-  `game/surf/CMakeLists.txt`, `docs/surf.md`, for the install work only.
+  `game/surf/CMakeLists.txt`, `docs/surf.md`, for the install work only; and `game/surf/src/main.cpp` for one
+  shot-mode flag (`--no-hud`, clean renders of the viewmodel for a local-only item gallery).
 - `README.md` (skaar-31): one new surf section, at the human's request. Nothing else in it changes.

@@ -41,7 +41,7 @@ const char* kUsage =
     "  --opacity A        window opacity 0.2-1.0 (default 1.0)\n"
     "  --selftest         run the movement checks and exit\n"
     "  --shot FILE.ppm    render one frame to a PPM image and exit\n"
-    "      [--pos X Y Z] [--yaw D] [--pitch D] [--item 0-20] [--finish 0-16] [--inspect T] [--res WxH] [--menu]\n";
+    "      [--pos X Y Z] [--yaw D] [--pitch D] [--item 0-20] [--finish 0-16] [--inspect T] [--res WxH] [--menu] [--no-hud]\n";
 
 std::string DataDir() {
     if (const char* e = std::getenv("SURF_HOME")) return e;
@@ -338,7 +338,7 @@ int main(int argc, char** argv) {
     opt.dataDir = DataDir();
     bool window = false, selftest = false, menuShot = false;
     std::string shot;
-    bool havePos = false, haveYaw = false, havePitch = false;
+    bool havePos = false, haveYaw = false, havePitch = false, noHud = false;
     Vec3 pos;
     float yaw = 0, pitch = 0, inspect = -1;
     int item = -1, resW = 480, resH = 270, finish = -1;
@@ -383,6 +383,7 @@ int main(int argc, char** argv) {
         else if (a == "--agent") opt.agentPanel = true;
         else if (a == "--res") std::sscanf(next(), "%dx%d", &resW, &resH);
         else if (a == "--menu") menuShot = true;
+        else if (a == "--no-hud") noHud = true;
         else if (a == "--time") shotTime = std::atof(next());
         else if (a == "-h" || a == "--help" || a == "help") {
             std::fputs(kUsage, stdout);
@@ -414,9 +415,11 @@ int main(int argc, char** argv) {
         Framebuffer fb;
         fb.Resize(resW, resH);
         RenderScene(game.CurrentMap(), sv, fb);
-        Hud hud;
-        game.BuildHud(hud);
-        DrawHud(hud, fb, true);
+        if (!noHud) {
+            Hud hud;
+            game.BuildHud(hud);
+            DrawHud(hud, fb, true);
+        }
         PostProcess(fb, fo.dither);
         if (!WritePpm(shot, fb)) {
             std::fprintf(stderr, "surf: can't write %s\n", shot.c_str());
