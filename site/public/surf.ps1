@@ -69,7 +69,7 @@
         $s.TargetPath = Join-Path $dir 'surf.exe'
         $s.WorkingDirectory = $dir
         $s.WindowStyle = 7
-        $s.Description = 'surf: foggy ramps and your ghost'
+        $s.Description = 'surf while your agents run'
         $s.Save()
     } catch {
         Say "couldn't add the Start menu entry ($($_.Exception.Message)); surf still runs from a terminal"

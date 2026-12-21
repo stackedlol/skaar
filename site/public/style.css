@@ -103,6 +103,9 @@ main::before {
   transition: color 300ms var(--ease);
 }
 
+/* The mini games line is shorter than the width: set it ragged rather than stretched. */
+.list li[data-fig="surf"] { text-align-last: left; }
+
 .list li:not(.rule)::before {
   content: "•";
   position: absolute;
