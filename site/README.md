@@ -15,5 +15,6 @@ node site/dev.mjs        # http://localhost:5173, reloads on save (PORT=8080 to 
 | `surf` | the macOS / Linux surf installer behind `curl -fsSL https://skaar.lol/surf \| sh` |
 | `surf.ps1` | the Windows one behind `irm https://skaar.lol/surf.ps1 \| iex` (the page shows it to Windows visitors) |
 | `mark.png`, `icon.png`, `favicon.ico` | copies of `misc/skaar/skaar-mark.png`, `misc/skaar/skaar.png` and `misc/skaar/skaar.ico` |
+| `og.png` | the link preview (1200×630): a frame of the movement lab at `/#move` with only the mark showing, 110px tall, as an 8-bit PNG |
 
 Copy rule: no trademarked game names on the page (see CLAUDE.md).
