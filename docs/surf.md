@@ -76,16 +76,16 @@ and past ~900 ups thin speed lines stream out from where you're heading.
   sits one hop further than the last, so you have to keep gaining speed. If you're too fast, tap S in the air.
 - **Runs:** the timer starts when you leave the start zone, and every finished run counts. Your best run on each map
   plays back as a see-through ghost. Times and ghosts go to `~/.local/share/skaar-surf/` (or `$SURF_HOME`).
-- **Items:** a random item in hand every run (Q cycles, F inspects): fourteen knives and seven smoke shop items.
+- **Items:** a random item in hand every run (Q cycles, F inspects): eleven knives and five smoke shop items.
 - **Knives:** butterfly, karambit, talon,
-  bayonet, flip, gut, bowie, falchion, stiletto, skeleton, navaja, kukri, tanto and push dagger. Each comes up with one
+  bayonet, flip, bowie, stiletto, skeleton, navaja, tanto and push dagger. Each comes up with one
   of seventeen random finishes: fade, nebula, damascus, case hardened, spiderweb, tiger stripe, blackout, sapphire,
   marble, chrome, gold, oil slick, emerald, ruby, lava, carbon and arctic. Chrome and gold mirror the map's own sky and
   ground, oil slick shimmers as it moves, emerald and ruby sparkle, and lava's cracks glow. Every knife twirls into
   your hand, and the flip knife and navaja flick open. A streak of light slides across the blade as you move, and a
   glint flashes on the tip. F flips the plain blades to show both sides, spins the butterfly and spins the karambit and
   talon round their rings. All of it is modelled in code with generic names; no game's models or skins are used.
-- **Smoke shop:** pouch tin, box mod, pod vape, e-rig, bong, flip lighter and glass pipe, in the same seventeen
+- **Smoke shop:** pouch tin, box mod, pod vape, bong and flip lighter, in the same seventeen
   finishes (glass takes them as a tint). F takes a hit from anything you can smoke: it comes up to your face, the bowl
   or screen lights, the bong bubbles, and you breathe out a cloud. F opens the tin and snaps the lighter shut and back
   open. Generic shapes and names only, no brands.

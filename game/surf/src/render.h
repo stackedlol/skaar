@@ -13,9 +13,9 @@ namespace surf {
 // What's in your hand: a knife, or something from the smoke shop. All modelled here from generic types, with generic
 // names; no game's models or skins, and no real brands.
 enum class ItemKind : uint8_t {
-    Balisong, Karambit, Bayonet, Flip, Gut, Bowie, Falchion, Stiletto,
-    Talon, Skeleton, Navaja, Kukri, Tanto, PushDagger,
-    PouchTin, BoxMod, PodVape, ERig, Bong, FlipLighter, GlassPipe,
+    Balisong, Karambit, Bayonet, Flip, Bowie, Stiletto,
+    Talon, Skeleton, Navaja, Tanto, PushDagger,
+    PouchTin, BoxMod, PodVape, Bong, FlipLighter,
     Count
 };
 // Finishes, picked at random each time an item comes up; glass takes them as a tint. Drawn by us; generic names.

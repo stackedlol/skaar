@@ -6,6 +6,8 @@
 #include <atomic>
 #include <thread>
 #include <cmath>
+#include <cstring>
+#include <iterator>
 
 namespace surf {
 namespace {
@@ -936,19 +938,6 @@ void BuildKnife(MeshB& m, ItemKind k, Finish f, float open) {
                 [](float t) { return -0.0095f + 0.0087f * std::pow(t, 2.5f); }, f);
             m.Pop();
             break;
-        case ItemKind::Gut:  // short blade with a hook cut into the spine
-            m.Limb({0, -0.048f, 0}, {0, 0.04f, 0}, 0.0086f, 0.008f, black, 8, true, false);
-            guard(0.042f, 0.012f, 0.004f, steel);
-            KnifeBlade(
-                m, 0.045f, 0.084f, 14,
-                [](float t, int) {
-                    if (t < 0.52f) return 0.009f;
-                    if (t < 0.68f) return 0.009f - 0.0075f * (t - 0.52f) / 0.16f;  // the hook's throat
-                    if (t < 0.78f) return 0.0015f + 0.0065f * (t - 0.68f) / 0.1f;  // the hook's point
-                    return 0.008f - 0.0088f * (t - 0.78f) / 0.22f;
-                },
-                [](float t) { return -0.009f + 0.0082f * t * t; }, f);
-            break;
         case ItemKind::Bowie:  // big clip point, brass guard, wooden grip
             m.Limb({0, -0.052f, 0}, {0, 0.039f, 0}, 0.0098f, 0.0088f, wood, 8, true, false);
             guard(0.043f, 0.021f, 0.0055f, brass);
@@ -957,21 +946,6 @@ void BuildKnife(MeshB& m, ItemKind k, Finish f, float open) {
                 [](float t, int) { return t < 0.58f ? 0.012f : 0.012f - 0.0126f * std::pow((t - 0.58f) / 0.42f, 0.7f); },
                 [](float t) { return -0.012f + 0.0114f * t * t * t; }, f, 0.002f, 0.0004f, 0.35f, 0.5f);
             break;
-        case ItemKind::Falchion: {  // widening blade with a forward sweep
-            m.Limb({0, -0.05f, 0}, {0, 0.04f, 0}, 0.0086f, 0.0082f, black, 8, true, false);
-            guard(0.043f, 0.013f, 0.0045f, steel);
-            auto sweep = [](float t) { return 0.008f * t * t; };
-            KnifeBlade(
-                m, 0.046f, 0.1f, 12,
-                [&](float t, int) {
-                    float hw = 0.0068f + 0.0045f * std::min(t, 0.8f);
-                    if (t > 0.8f) hw -= 0.019f * (t - 0.8f) / 0.2f;
-                    return sweep(t) + hw;
-                },
-                [&](float t) { return sweep(t) - 0.0068f - 0.0045f * std::min(t, 0.8f) + (t > 0.8f ? 0.008f * (t - 0.8f) / 0.2f : 0.0f); },
-                f);
-            break;
-        }
         case ItemKind::Stiletto:  // slim double-edged spike, bolsters
             m.Limb({0, -0.05f, 0}, {0, 0.038f, 0}, 0.0072f, 0.0068f, black, 8, true, false);
             m.Ellipsoid({0, 0.041f, 0}, {0.0085f, 0.004f, 0.0085f}, steel, 8, 3);
@@ -1019,26 +993,6 @@ void BuildKnife(MeshB& m, ItemKind k, Finish f, float open) {
             m.Pop();
             break;
         }
-        case ItemKind::Kukri: {  // wooden grip flaring at the butt, a heavy blade bent forward
-            m.Limb({0, -0.05f, 0}, {0, 0.038f, 0}, 0.0086f, 0.0078f, wood, 8, false, false);
-            m.Ellipsoid({0, -0.054f, 0}, {0.012f, 0.006f, 0.0105f}, wood, 8, 4);
-            m.Ellipsoid({0, 0.041f, 0}, {0.0092f, 0.0042f, 0.0088f}, brass, 8, 3);
-            // The spine runs straight, then breaks forward; the belly swells under it and sweeps up to a sharp
-            // point on the spine line.
-            auto bend = [](float t) { return -0.02f * Smoothstep(0.3f, 0.75f, t) - 0.008f * Smoothstep(0.75f, 1.0f, t); };
-            auto depth = [](float t) {
-                if (t < 0.66f) return 0.011f + 0.012f * std::sin(t / 0.66f * kPi * 0.5f);
-                return 0.023f * std::pow(1.0f - (t - 0.66f) / 0.34f, 1.25f);
-            };
-            KnifeBlade(
-                m, 0.044f, 0.12f, 16, [&](float t, int) { return bend(t) + 0.0055f; },
-                [&](float t) {
-                    float notch = (t > 0.03f && t < 0.08f) ? 0.003f : 0.0f;  // the little notch by the handle
-                    return bend(t) + 0.0055f - depth(t) + notch;
-                },
-                f, 0.0024f, 0.0004f, 0.35f, 0.55f);
-            break;
-        }
         case ItemKind::Tanto: {  // cord-wrapped grip, round guard, straight blade with an angled chisel tip
             WrappedGrip(m, -0.052f, 0.038f, 0.0082f, MakeRgb(24, 24, 28), MakeRgb(150, 26, 34), 0.0075f);
             m.Push(Mat3::RotY(0.35f), {0, 0.041f, 0});
@@ -1051,14 +1005,17 @@ void BuildKnife(MeshB& m, ItemKind k, Finish f, float open) {
                 0);
             break;
         }
-        case ItemKind::PushDagger: {  // a T grip in the fist, a short leaf blade punching forward between the fingers
-            m.Limb({0, -0.03f, 0}, {0, 0.03f, 0}, 0.0084f, 0.0084f, black, 8, true, true);
-            m.Push(Mat3::RotX(kPi / 2 - 0.25f) * Mat3::RotZ(0.2f), {0, 0.002f, 0.012f});
-            m.Limb({0, 0, 0}, {0, 0.012f, 0}, 0.0042f, 0.0048f, steel, 8, false, false);  // shank
-            KnifeBlade(
-                m, 0.012f, 0.084f, 10, [](float t, int) { return 0.0125f * std::sin(std::pow(1.0f - t, 0.9f) * kPi * 0.62f); },
-                [](float t) { return -0.0125f * std::sin(std::pow(1.0f - t, 0.9f) * kPi * 0.62f); }, f, 0.0024f, 0.0006f,
-                1.25f, 0);
+        case ItemKind::PushDagger: {
+            // Held the real way: the T bar across the palm (only its rounded ends show), the shank out between
+            // the middle and ring fingers, and a wide leaf blade whose flat lies in the bar's plane. Two halves
+            // from a centre ridge give it a diamond section, so the light picks out the ridge.
+            m.Limb({0, -0.019f, 0}, {0, 0.019f, 0}, 0.0076f, 0.0076f, black, 8, true, true);
+            m.Push(Mat3::RotY(-0.62f) * Mat3::RotZ(kPi / 2) * Mat3::RotX(kPi / 2) * Mat3::RotZ(-0.16f), {0, -0.0016f, 0});
+            m.Limb({0, 0.004f, 0}, {0, 0.025f, 0}, 0.0030f, 0.0036f, black, 8, false, true);
+            auto half = [](float t) { return 0.0124f * std::sqrt(std::max(0.0f, 1.0f - t)) * (0.52f + 0.48f * Smoothstep(0.0f, 0.3f, t)); };
+            KnifeBlade(m, 0.024f, 0.07f, 12, [](float, int) { return 0.0f; }, half, f, 0.0028f, 0.0004f, 0.0f, 0);
+            KnifeBlade(m, 0.024f, 0.07f, 12, [](float, int) { return 0.0f; }, [&](float t) { return -half(t); }, f, 0.0028f,
+                       0.0004f, 0.0f, 0);
             m.Pop();
             break;
         }
@@ -1106,7 +1063,7 @@ float HitUp(float insp) { return insp < 0 ? 0.0f : Smoothstep(0.02f, 0.2f, insp)
 float HitDraw(float insp) { return insp < 0 ? 0.0f : Smoothstep(0.18f, 0.26f, insp) * (1.0f - Smoothstep(0.42f, 0.5f, insp)); }
 
 bool Smokes(ItemKind k) {
-    return k == ItemKind::BoxMod || k == ItemKind::PodVape || k == ItemKind::ERig || k == ItemKind::Bong || k == ItemKind::GlassPipe;
+    return k == ItemKind::BoxMod || k == ItemKind::PodVape || k == ItemKind::Bong;
 }
 
 // What you breathe out after a hit: a few flat puffs that swell, drift up and thin out (view space).
@@ -1128,40 +1085,100 @@ void Exhale(MeshB& m, float insp, float size) {
     Matte(m);
 }
 
-// A round tin of pouches, lid to you. Inspect swings the lid up and shows what's inside.
+// The tin's wordmark: a generic name in a heavy pixel face of our own, seven rows tall, two-cell uprights.
+const char* const kTinFont[] = {
+    "N", "##  ##", "### ##", "######", "## ###", "##  ##", "##  ##", "##  ##",
+    "I", "##",     "##",     "##",     "##",     "##",     "##",     "##",
+    "C", " #####", "##    ", "##    ", "##    ", "##    ", "##    ", " #####",
+};
+const char* const kTinWord = "NIC";
+
+// Print a word on the plane y = h of the current frame, centred on (x0, z0): x across, +z up the label. Runs of
+// lit cells in a row become one box, so a letter costs a handful of quads.
+void PrintWord(MeshB& m, const char* word, float x0, float z0, float h, float cell, Rgb ink) {
+    auto glyph = [](char ch) -> const char* const* {
+        for (size_t g = 0; g < std::size(kTinFont); g += 8)
+            if (kTinFont[g][0] == ch) return &kTinFont[g + 1];
+        return nullptr;
+    };
+    int cells = -1;
+    for (const char* p = word; *p; ++p)
+        if (auto rows = glyph(*p)) cells += static_cast<int>(std::strlen(rows[0])) + 1;
+    float lx = x0 - static_cast<float>(cells) * cell / 2;
+    for (const char* p = word; *p; ++p) {
+        auto rows = glyph(*p);
+        if (!rows) continue;
+        const int w = static_cast<int>(std::strlen(rows[0]));
+        for (int r = 0; r < 7; ++r) {
+            for (int c = 0; c < w;) {
+                if (rows[r][c] != '#') { ++c; continue; }
+                int e = c;
+                while (e < w && rows[r][e] == '#') ++e;
+                const float xa = lx + static_cast<float>(c) * cell, xb = lx + static_cast<float>(e) * cell;
+                const float z = z0 + (3.0f - static_cast<float>(r)) * cell;
+                m.Box({(xa + xb) / 2, h, z}, {(xb - xa) / 2, 0.00025f, cell / 2}, ink);
+                c = e;
+            }
+        }
+        lx += static_cast<float>(w + 1) * cell;
+    }
+}
+
+// A round tin of pouches, lid to you, sized like the real thing (68 mm across, 20 mm deep). The lid takes the
+// finish, with a ribbed edge to grip; a printed label carries the wordmark, a line of fine print and the
+// strength dots. Inspect swings the lid up: slim pouches lie shingled round a white tray, a few across the middle.
 void BuildPouchTin(MeshB& m, Finish f, float insp) {
     const float r = 0.034f;
-    const Rgb shell = MakeRgb(238, 240, 244), label = MakeRgb(250, 250, 252), ink = MakeRgb(52, 56, 72);
+    const Rgb shell = MakeRgb(236, 238, 242), tray = MakeRgb(244, 245, 247), label = MakeRgb(250, 250, 250);
+    const Rgb ink = MakeRgb(26, 28, 36), fine = MakeRgb(150, 152, 162);
     const float open = insp >= 0 ? Smoothstep(0.16f, 0.34f, insp) * (1.0f - Smoothstep(0.74f, 0.88f, insp)) : 0.0f;
-    m.Push(Mat3::RotZ(-0.2f) * Mat3::RotX(-kPi / 2), {-0.031f, 0.026f, 0});  // local +Y is out of the lid, toward you
-    m.Lathe({{-0.0105f, 0}, {-0.0105f, r * 0.93f}, {-0.009f, r}, {0.002f, r}, {0.002f, r * 0.9f}}, 24, shell);
-    m.Lathe({{0.002f, r * 0.9f}, {-0.004f, r * 0.88f}, {-0.004f, 0}}, 24, MakeRgb(104, 112, 138));  // the tray
+    m.Push(Mat3::RotZ(-0.2f) * Mat3::RotX(-kPi / 2), {-0.039f, 0.028f, 0});  // local +Y is out of the lid, toward you
+    // The base: a white shell with a seam ridge near the top, and the tray floor inside.
+    m.Lathe({{-0.0105f, 0}, {-0.0105f, r * 0.93f}, {-0.0098f, r * 0.985f}, {-0.0012f, r * 0.985f}, {-0.0008f, r * 1.0f},
+             {0.0002f, r * 1.0f}, {0.002f, r * 0.96f}, {0.002f, r * 0.9f}},
+            32, shell);
+    m.Lathe({{0.002f, r * 0.9f}, {-0.004f, r * 0.88f}, {-0.004f, 0}}, 32, tray);
     if (open > 0.01f) {
-        for (int i = 0; i < 15; ++i) {  // pouches in two rings and one in the middle
-            const bool outer = i < 9, mid = i == 14;
-            float a = 2 * kPi * (outer ? static_cast<float>(i) / 9.0f : (static_cast<float>(i) - 9) / 5.0f + 0.1f);
-            float d = mid ? 0.0f : (outer ? 0.0225f : 0.0105f);
-            m.Push(Mat3::RotY(-a), {std::cos(a) * d, -0.0005f, std::sin(a) * d});
-            m.Ellipsoid({0, 0, 0}, {0.0066f, 0.0034f, 0.0044f}, (i % 3) ? MakeRgb(250, 250, 246) : MakeRgb(228, 230, 232), 8, 4);
+        // Fourteen round the ring, each tipped onto the next, then three laid across the middle.
+        auto pouch = [&](float a, float d, float y, float tilt, float yaw, int k) {
+            const Rgb c = (k % 4 == 1) ? MakeRgb(236, 232, 220) : MakeRgb(248, 247, 241);
+            m.Push(Mat3::RotY(-a + yaw) * Mat3::RotX(tilt), {std::cos(a) * d, y, std::sin(a) * d});
+            m.RoundedBox(-0.0019f, 0.0019f, 0.0132f, 0.0058f, 0.0034f, 1, [&](float, float w) {
+                return Tone{MixRgb(c, MakeRgb(206, 204, 196), 0.18f * std::fabs(w - 0.5f) * 2), false};
+            });
             m.Pop();
+        };
+        for (int i = 0; i < 14; ++i) {
+            const float a = 2 * kPi * static_cast<float>(i) / 14.0f;
+            pouch(a, 0.0178f, -0.0016f + 0.00012f * static_cast<float>(i), 0.42f, 0, i);
         }
+        for (int i = 0; i < 3; ++i) pouch(0.9f + 1.1f * static_cast<float>(i), 0.0035f, 0.0012f + 0.0009f * static_cast<float>(i), 0.1f, kPi / 2, i + 1);
     }
     m.Push(Mat3::RotX(open * 2.15f), {0, 0.002f, r});  // the lid, hinged at the top edge
     m.Push(Mat3{}, {0, 0, -r});
     Polish(m, f);
-    auto skin = [&](const Vec3& p, float, float) { return Skin(m, f, (p.x / r + 1) / 2, (p.z / r + 1) / 2); };
-    m.Lathe({{0, r * 1.015f}, {0.0068f, r * 1.015f}, {0.0085f, r * 0.95f}, {0.0085f, r * 0.82f}, {0.0085f, r * 0.68f}}, 28, skin);
+    // The lid's edge is ribbed: every other facet a shade darker, all the way round.
+    const float side = 0.0068f / 0.0085f;
+    auto skin = [&](const Vec3& p, float t, float u) {
+        Tone c = Skin(m, f, (p.x / r + 1) / 2, (p.z / r + 1) / 2);
+        if (t < side && (static_cast<int>(u * 72.0f) & 1)) c.c = MixRgb(c.c, MakeRgb(0, 0, 0), 0.22f);
+        return c;
+    };
+    m.Lathe({{0, r * 1.015f}, {0.0068f, r * 1.015f}, {0.0085f, r * 0.95f}, {0.0085f, r * 0.82f}, {0.0085f, r * 0.7f}}, 72, skin);
     Matte(m);
-    m.Lathe({{0.0085f, r * 0.68f}, {0.0089f, r * 0.64f}, {0.0089f, 0}}, 24, label);
-    m.Lathe({{0.0002f, 0}, {0.0002f, r * 0.97f}}, 24, shell);  // the lid's inside
-    // The label: a stripe and the strength, three dots of five.
-    m.Box({0, 0.0091f, 0.006f}, {0.0135f, 0.0003f, 0.0026f}, ink);
-    m.Box({0, 0.0091f, 0.0006f}, {0.0088f, 0.0003f, 0.0011f}, MakeRgb(150, 154, 168));
+    m.Lathe({{0.0085f, r * 0.7f}, {0.0089f, r * 0.67f}, {0.0089f, 0}}, 36, label);
+    m.Lathe({{0.0002f, r * 0.97f}, {0.0002f, 0}}, 32, shell);  // the lid's inside
+    // The label: fine print above, the wordmark, a rule, then the strength as three dots of five.
+    const float h = 0.00915f;
+    m.Box({0, h, 0.0142f}, {0.0062f, 0.00025f, 0.00045f}, fine);
+    m.Box({0, h, 0.0129f}, {0.0042f, 0.00025f, 0.00035f}, fine);
+    PrintWord(m, kTinWord, 0, 0.0032f, h, 0.0019f, ink);
+    m.Box({0, h, -0.0055f}, {0.0128f, 0.00025f, 0.00028f}, ink);
     for (int i = 0; i < 5; ++i) {
-        m.Ellipsoid({(static_cast<float>(i) - 2) * 0.0056f, 0.0091f, -0.0082f}, {0.0018f, 0.0005f, 0.0018f},
-                    i < 3 ? ink : MakeRgb(204, 206, 214), 8, 3);
+        m.Ellipsoid({(static_cast<float>(i) - 2) * 0.0046f, h, -0.0098f}, {0.0015f, 0.0004f, 0.0015f}, i < 3 ? ink : MakeRgb(208, 210, 216),
+                    8, 3);
     }
-    if (open < 0.1f) Shine(m, {-r * 0.68f, 0.009f, r * 0.66f});
+    if (open < 0.1f) Shine(m, {-r * 0.7f, 0.009f, r * 0.62f});
     m.Pop();
     m.Pop();
     m.Pop();
@@ -1221,35 +1238,6 @@ void BuildPodVape(MeshB& m, Finish f, float insp) {
     m.Box({0, 0, 0}, {0.0017f + 0.0008f * draw, 0.0017f + 0.0008f * draw, 0.0004f}, led, true);
     m.Pop();
     Shine(m, {-0.0075f, 0.064f, -0.005f});
-}
-
-// An electric rig: a heavy finished cone with a ring of light, a heated cup in front, a glass bubbler on top.
-void BuildERig(MeshB& m, Finish f, float insp) {
-    const float draw = HitDraw(insp);
-    Polish(m, f);
-    m.Lathe({{-0.054f, 0}, {-0.054f, 0.0285f}, {-0.05f, 0.0295f}, {-0.036f, 0.0268f}, {-0.02f, 0.024f}, {-0.004f, 0.0214f},
-             {0.012f, 0.0192f}, {0.026f, 0.018f}, {0.034f, 0.0175f}}, 20, [&](const Vec3&, float t, float u) { return Skin(m, f, t, Wrap(u)); });
-    Matte(m);
-    m.Lathe({{0.034f, 0.0178f}, {0.0385f, 0.0178f}}, 20,
-            [&](const Vec3&, float, float u) { return Tone{Hue(u + m.anim * (0.25f + 0.9f * draw)), true}; });
-    m.Lathe({{0.0385f, 0.0175f}, {0.041f, 0.0165f}, {0.041f, 0}}, 20, kBlackPlastic);
-    // The cup, front left, with its cap; it goes red hot on a hit.
-    m.Push(Mat3::RotZ(0.2f), {-0.0155f, 0.038f, -0.0115f});
-    m.Lathe({{0, 0.0075f}, {0.004f, 0.0084f}, {0.0135f, 0.0084f}}, 12, MakeRgb(54, 54, 64));
-    m.Lathe({{0.0135f, 0.0088f}, {0.0165f, 0.0088f}}, 12, draw > 0.05f ? MixRgb(MakeRgb(120, 30, 20), MakeRgb(255, 120, 40), draw) : kSteel, draw > 0.05f);
-    m.Lathe({{0.0165f, 0.0086f}, {0.021f, 0.006f}, {0.023f, 0.0026f}, {0.0265f, 0.0034f}, {0.0285f, 0}}, 12, kBlackPlastic);
-    m.Pop();
-    // Water, then the glass over it: a round chamber and a neck that leans back to you.
-    m.Lathe({{0.0415f, 0.0125f}, {0.05f, 0.0182f}, {0.062f, 0.0196f}, {0.0655f, 0.019f}, {0.0655f, 0}}, 16, MakeRgb(120, 196, 232));
-    Glass(m, 0.4f);
-    auto tint = [&](const Vec3&, float t, float u) { return Tone{GlassTint(m, f, t, u)}; };
-    m.Lathe({{0.041f, 0.0135f}, {0.05f, 0.0198f}, {0.063f, 0.0215f}, {0.076f, 0.0188f}, {0.087f, 0.0125f}, {0.094f, 0.0094f}}, 18, tint);
-    m.Push(Mat3::RotZ(0.3f) * Mat3::RotX(-0.2f), {0, 0.093f, 0});
-    m.alpha = 0.5f;
-    m.Lathe({{0, 0.0094f}, {0.02f, 0.0082f}, {0.044f, 0.0078f}, {0.05f, 0.0092f}, {0.053f, 0.0112f}}, 14, tint);
-    m.Pop();
-    Matte(m);
-    Shine(m, {-0.016f, 0.074f, -0.012f});
 }
 
 // A glass bong: a wide foot, a straight grip, a round water chamber with a bowl on the side, a tall neck.
@@ -1330,28 +1318,6 @@ void BuildFlipLighter(MeshB& m, Finish f, float insp, float drawn) {
     Shine(m, {-0.017f, top - 0.004f, -hz});
 }
 
-// A glass spoon pipe: a short stem and a round bowl, packed, facing you.
-void BuildGlassPipe(MeshB& m, Finish f, float insp) {
-    const float draw = HitDraw(insp);
-    auto swirl = [&](const Vec3&, float t, float u) { return Tone{MixRgb(Skin(m, f, Fract(t * 0.9f + u * 0.5f), Wrap(u + t)).c, MakeRgb(230, 244, 250), 0.14f)}; };
-    m.shiny = true;
-    m.mirror = 0.12f;
-    m.Lathe({{-0.066f, 0}, {-0.066f, 0.0062f}, {-0.062f, 0.0078f}, {-0.05f, 0.0066f}, {-0.025f, 0.0068f}, {0.005f, 0.0074f}, {0.028f, 0.0086f},
-             {0.039f, 0.013f}, {0.05f, 0.0192f}, {0.062f, 0.0216f}, {0.074f, 0.0192f}, {0.0825f, 0.0118f}, {0.086f, 0}}, 18, swirl);
-    Matte(m);
-    m.Push(Mat3::RotX(-kPi / 2 + 0.35f), {-0.001f, 0.0655f, -0.0165f});  // the bowl's mouth
-    m.Lathe({{-0.002f, 0.0148f}, {0.0036f, 0.0146f}, {0.0046f, 0.0128f}, {0.0036f, 0.011f}}, 14, ScaleRgb(swirl({}, 0.5f, 0.3f).c, 0.8f));
-    m.Lathe({{0.0026f, 0.0112f}, {0.0026f, 0}}, 12, MakeRgb(30, 26, 24));
-    m.Ellipsoid({0, 0.0022f, 0}, {0.0096f, 0.003f, 0.0096f}, kHerb, 9, 4);
-    m.Ellipsoid({0.003f, 0.0042f, 0.002f}, {0.0036f, 0.002f, 0.003f}, MakeRgb(132, 172, 78), 6, 3);
-    if (draw > 0.02f) {
-        m.Lathe({{0.0052f, 0.0082f * draw}, {0.0064f, 0}}, 9, MixRgb(MakeRgb(255, 84, 24), MakeRgb(255, 208, 100), 0.5f + 0.5f * std::sin(m.anim * 13)), true);
-    }
-    m.Pop();
-    m.Ellipsoid({-0.0185f, 0.052f, -0.006f}, {0.003f, 0.003f, 0.003f}, MakeRgb(24, 22, 28), 6, 3);  // carb
-    Shine(m, {-0.014f, 0.077f, -0.01f});
-}
-
 void BuildViewmodel(const ViewmodelPose& vp, float aspect, MeshB& m) {
     // Keep the hand at the same place on screen for any window shape (it was laid out at 16:9).
     float x = 0.15f * std::min(1.0f, aspect / (16.0f / 9.0f));
@@ -1359,7 +1325,8 @@ void BuildViewmodel(const ViewmodelPose& vp, float aspect, MeshB& m) {
     float insp = vp.inspect;
     m.Push(Mat3::RotY(-0.32f + vp.swayYaw) * Mat3::RotX(-0.14f + vp.swayPitch) * Mat3::RotZ(0.2f + vp.roll), base + vp.offset);
     // The butterfly and the claws have their own inspect tricks; the rest are laid over and flipped.
-    const bool tricks = vp.item == ItemKind::Balisong || vp.item == ItemKind::Karambit || vp.item == ItemKind::Talon;
+    const bool tricks = vp.item == ItemKind::Balisong || vp.item == ItemKind::Karambit || vp.item == ItemKind::Talon ||
+                        vp.item == ItemKind::PushDagger;
     const bool smokes = Smokes(vp.item);
     // Knives come up with a twirl around the handle.
     const float flourish = -std::pow(1.0f - vp.raise, 1.5f) * 2 * kPi;
@@ -1367,9 +1334,7 @@ void BuildViewmodel(const ViewmodelPose& vp, float aspect, MeshB& m) {
         const float up = HitUp(insp);
         float tilt = -0.5f, lift = 0.05f;  // short ones have to come up further
         if (vp.item == ItemKind::Bong) tilt = -0.62f, lift = 0.0f;
-        if (vp.item == ItemKind::ERig) tilt = -0.36f, lift = 0.02f;
         if (vp.item == ItemKind::PodVape) lift = 0.062f;
-        if (vp.item == ItemKind::GlassPipe) tilt = 0.75f, lift = 0.07f;  // the stem end is the mouthpiece
         m.Push(Mat3::RotZ(up * 0.1f) * Mat3::RotX(tilt * up), Vec3{-0.1f, lift, -0.07f} * up);
     } else if (vp.item == ItemKind::PouchTin) {  // held up flat to you while the lid is open
         float a = insp >= 0 ? Smoothstep(0.0f, 0.2f, insp) * (1.0f - Smoothstep(0.8f, 1.0f, insp)) : 0.0f;
@@ -1399,12 +1364,16 @@ void BuildViewmodel(const ViewmodelPose& vp, float aspect, MeshB& m) {
             m.Pop();
             BuildHand(m, 0.011f, 0.03f);
             break;
-        case ItemKind::PushDagger:
-            m.Push(Mat3::RotY(flourish), {0, 0, 0});
+        case ItemKind::PushDagger: {
+            // Inspect: a quick jab, then the wrist turns the blade's flat to you, holds, and turns back.
+            const float turn = insp >= 0 ? Smoothstep(0.2f, 0.45f, insp) * (1.0f - Smoothstep(0.68f, 0.95f, insp)) : 0.0f;
+            const float jab = insp >= 0 ? std::sin(Clamp(insp / 0.18f, 0.0f, 1.0f) * kPi) : 0.0f;
+            m.Push(Mat3::RotY(flourish - turn * 0.9f) * Mat3::RotX(-turn * 0.2f), Vec3{-0.016f * turn, 0.01f * turn, 0.03f * jab});
             BuildKnife(m, vp.item, vp.finish, open);
+            BuildHand(m, 0.0078f, 0.028f);
             m.Pop();
-            BuildHand(m, 0.0084f, 0.028f);
             break;
+        }
         case ItemKind::PouchTin:
             m.Push(Mat3::RotY(0.2f + flourish), {0, 0, 0});
             BuildPouchTin(m, vp.finish, insp);
@@ -1423,12 +1392,6 @@ void BuildViewmodel(const ViewmodelPose& vp, float aspect, MeshB& m) {
             m.Pop();
             BuildHand(m, 0.0082f, 0.03f);
             break;
-        case ItemKind::ERig:
-            m.Push(Mat3::RotY(flourish), {0, 0, 0});
-            BuildERig(m, vp.finish, insp);
-            m.Pop();
-            BuildHand(m, 0.0222f, 0.032f);
-            break;
         case ItemKind::Bong:
             m.Push(Mat3::RotX(0.06f) * Mat3::RotY(flourish), {0, -0.004f, 0});
             BuildBong(m, vp.finish, insp);
@@ -1440,12 +1403,6 @@ void BuildViewmodel(const ViewmodelPose& vp, float aspect, MeshB& m) {
             BuildFlipLighter(m, vp.finish, insp, vp.drawn);
             m.Pop();
             BuildHand(m, 0.0145f, 0.03f);
-            break;
-        case ItemKind::GlassPipe:
-            m.Push(Mat3::RotX(0.2f) * Mat3::RotY(flourish), {0, 0, 0});
-            BuildGlassPipe(m, vp.finish, insp);
-            m.Pop();
-            BuildHand(m, 0.0076f, 0.029f);
             break;
         case ItemKind::Count:
             break;
@@ -1936,11 +1893,10 @@ void PostProcess(Framebuffer& fb, bool dither) {
 }
 
 std::string ItemName(ItemKind k, Finish f) {
-    static const char* const kItem[] = {"BUTTERFLY KNIFE", "KARAMBIT", "BAYONET",     "FLIP KNIFE",     "GUT KNIFE",
-                                         "BOWIE KNIFE",     "FALCHION", "STILETTO",    "TALON KNIFE",    "SKELETON KNIFE",
-                                         "NAVAJA",          "KUKRI",    "TANTO",       "PUSH DAGGER",
-                                        "POUCH TIN",       "BOX MOD",  "POD VAPE",    "E-RIG",          "BONG",
-                                        "FLIP LIGHTER",    "GLASS PIPE"};
+    static const char* const kItem[] = {"BUTTERFLY KNIFE", "KARAMBIT", "BAYONET",  "FLIP KNIFE", "BOWIE KNIFE",
+                                         "STILETTO",        "TALON KNIFE", "SKELETON KNIFE", "NAVAJA", "TANTO",
+                                         "PUSH DAGGER",     "POUCH TIN",   "BOX MOD",  "POD VAPE",   "BONG",
+                                         "FLIP LIGHTER"};
     static const char* const kFinish[] = {"FADE",     "NEBULA",   "DAMASCUS", "CASE HARDENED", "SPIDERWEB", "TIGER STRIPE",
                                           "BLACKOUT", "SAPPHIRE", "MARBLE",   "CHROME",        "GOLD",      "OIL SLICK",
                                           "EMERALD",  "RUBY",     "LAVA",     "CARBON",        "ARCTIC"};

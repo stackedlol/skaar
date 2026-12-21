@@ -33,9 +33,7 @@ double InspectLength(ItemKind k) {
         case ItemKind::PouchTin: return 2.4;
         case ItemKind::BoxMod:
         case ItemKind::PodVape:
-        case ItemKind::ERig:
-        case ItemKind::Bong:
-        case ItemKind::GlassPipe: return 3.2;  // a hit, then the cloud
+        case ItemKind::Bong: return 3.2;  // a hit, then the cloud
         default: return 1.7;
     }
 }

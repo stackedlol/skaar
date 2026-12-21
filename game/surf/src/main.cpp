@@ -41,7 +41,7 @@ const char* kUsage =
     "  --opacity A        window opacity 0.2-1.0 (default 1.0)\n"
     "  --selftest         run the movement checks and exit\n"
     "  --shot FILE.ppm    render one frame to a PPM image and exit\n"
-    "      [--pos X Y Z] [--yaw D] [--pitch D] [--item 0-20] [--finish 0-16] [--inspect T] [--res WxH] [--menu] [--no-hud]\n";
+    "      [--pos X Y Z] [--yaw D] [--pitch D] [--item 0-15] [--finish 0-16] [--inspect T] [--res WxH] [--menu] [--no-hud]\n";
 
 std::string DataDir() {
     if (const char* e = std::getenv("SURF_HOME")) return e;
