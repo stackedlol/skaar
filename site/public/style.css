@@ -103,8 +103,8 @@ main::before {
   transition: color 300ms var(--ease);
 }
 
-/* The mini games line is shorter than the width: set it ragged rather than stretched. */
-.list li[data-fig="surf"] { text-align-last: left; }
+/* The mini games line is shorter than the width: its words keep their spacing and the link sits flush right. */
+.list li[data-fig="surf"] { display: flex; justify-content: space-between; }
 
 .list li:not(.rule)::before {
   content: "•";
