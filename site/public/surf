@@ -1,16 +1,20 @@
 #!/bin/sh
-# SURF installer, served at https://skaar.lol/surf
+# SURF installer for macOS and Linux, served at https://skaar.lol/surf
 #
 #   curl -fsSL https://skaar.lol/surf | sh
 #
-# Fetches only the surf part of the Skaar repo (a shallow, sparse clone: about 3 MB, not the whole engine),
-# builds it and puts a `surf` command on your PATH. Run it again to update. Nothing runs as root.
+# Downloads the ready-made build for your system (a few MB) from the Skaar repo's releases, checks its SHA-256 and
+# puts a `surf` command on your PATH. Run it again, or `surf update`, to update. Nothing runs as root.
+# If there's no build for your system, it fetches only the surf part of the source (a sparse clone, about 3 MB) and
+# builds that instead. Windows: see https://skaar.lol/surf.ps1
 #
-#   SURF_DIR   where the source goes   (default: ~/.local/share/skaar-surf-src)
-#   SURF_REPO  git URL                 (default: https://github.com/stackedlol/skaar.git)
-#   SURF_REF   branch or tag           (default: main)
+#   SURF_FROM_SOURCE=1   build from source even when a download exists
+#   SURF_APP             where the download goes   (default: ~/.local/share/skaar-surf-app)
+#   SURF_DIR             where the source goes     (default: ~/.local/share/skaar-surf-src)
+#   SURF_REPO, SURF_REF  git URL and branch for source builds (default: github.com/stackedlol/skaar, main)
 #
-# Uninstall: rm -rf ~/.local/share/skaar-surf-src ~/.local/bin/surf  (best times live in ~/.local/share/skaar-surf)
+# Uninstall: rm -rf ~/.local/share/skaar-surf-app ~/.local/share/skaar-surf-src ~/.local/bin/surf
+#            (best times live in ~/.local/share/skaar-surf)
 # GPLv2 or later. Source: https://github.com/stackedlol/skaar/tree/main/game/surf
 
 # Everything is inside main(), so a half-downloaded script runs nothing.
@@ -18,40 +22,92 @@ main() {
     set -eu
     repo=${SURF_REPO:-https://github.com/stackedlol/skaar.git}
     ref=${SURF_REF:-main}
-    dir=${SURF_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/skaar-surf-src}
+    release=${SURF_RELEASE:-https://github.com/stackedlol/skaar/releases/download/surf}
+    data=${XDG_DATA_HOME:-$HOME/.local/share}
+    app=${SURF_APP:-$data/skaar-surf-app}
+    dir=${SURF_DIR:-$data/skaar-surf-src}
     paths="game/surf code/thirdparty/SDL2-2.32.8/include code/thirdparty/libs/macos"
 
     say() { printf '\033[1msurf:\033[0m %s\n' "$*"; }
     die() { printf '\033[1;31msurf:\033[0m %s\n' "$*" >&2; exit 1; }
 
-    case $(uname -s) in
-        Darwin)
-            # git and c++ are stubs until the Command Line Tools are installed.
-            if ! xcode-select -p >/dev/null 2>&1; then
-                xcode-select --install >/dev/null 2>&1 || true
-                die "install Apple's Command Line Tools (a window just opened), then run this again"
-            fi ;;
-        Linux) ;;
-        *) die "$(uname -s) isn't supported yet: macOS and Linux only" ;;
+    pkg=
+    case $(uname -s)/$(uname -m) in
+        Darwin/*) pkg=surf-macos-universal.tar.gz ;;
+        Linux/x86_64 | Linux/amd64) pkg=surf-linux-x86_64.tar.gz ;;
+        Linux/aarch64 | Linux/arm64) pkg=surf-linux-arm64.tar.gz ;;
+        Linux/*) ;;
+        *) die "$(uname -s) isn't supported by this script. Windows: irm https://skaar.lol/surf.ps1 | iex" ;;
     esac
-    command -v git >/dev/null 2>&1 || die "needs git"
-    command -v "${CXX:-c++}" >/dev/null 2>&1 || die "needs a C++20 compiler (Linux: install g++ or clang)"
 
-    if [ -d "$dir/.git" ]; then
-        say "updating $dir"
-        git -C "$dir" fetch --quiet --depth 1 origin "$ref"
-        git -C "$dir" reset --quiet --hard FETCH_HEAD
+    fetch() {
+        if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 2 -o "$2" "$1"
+        elif command -v wget >/dev/null 2>&1; then wget -q -O "$2" "$1"
+        else return 1; fi
+    }
+    sha256() {
+        if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+        elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+        fi
+    }
+
+    # The download. Returns non-zero (and leaves the old install alone) if it can't be used, so the source build
+    # takes over; a checksum mismatch stops everything instead.
+    download() {
+        mkdir -p "$data" || return 1
+        tmp=$(mktemp -d "$data/.surf-download.XXXXXX") || return 1
+        trap 'rm -rf "$tmp"' EXIT
+        say "downloading $pkg"
+        fetch "$release/$pkg" "$tmp/$pkg" || { say "no download for this system yet"; return 1; }
+        if fetch "$release/SHA256SUMS" "$tmp/SHA256SUMS"; then
+            want=$(grep " \*\{0,1\}$pkg\$" "$tmp/SHA256SUMS" | cut -d' ' -f1)
+            got=$(sha256 "$tmp/$pkg")
+            if [ -n "$got" ] && [ "$want" != "$got" ]; then
+                die "the download's checksum doesn't match (a new build may be going up): try again in a minute"
+            fi
+        fi
+        mkdir "$tmp/app"
+        tar -xzf "$tmp/$pkg" -C "$tmp/app" || return 1
+        "$tmp/app/bin/surf" --help >/dev/null 2>&1 || { say "the download doesn't run on this system"; return 1; }
+        rm -rf "$app.old"
+        if [ -d "$app" ]; then mv "$app" "$app.old"; fi
+        mv "$tmp/app" "$app"
+        rm -rf "$app.old"
+    }
+
+    from_source() {
+        case $(uname -s) in
+            Darwin)
+                # git and c++ are stubs until the Command Line Tools are installed.
+                if ! xcode-select -p >/dev/null 2>&1; then
+                    xcode-select --install >/dev/null 2>&1 || true
+                    die "install Apple's Command Line Tools (a window just opened), then run this again"
+                fi ;;
+        esac
+        command -v git >/dev/null 2>&1 || die "needs git"
+        command -v "${CXX:-c++}" >/dev/null 2>&1 || die "needs a C++20 compiler (Linux: install g++ or clang)"
+        if [ -d "$dir/.git" ]; then
+            say "updating $dir"
+            git -C "$dir" fetch --quiet --depth 1 origin "$ref"
+            git -C "$dir" reset --quiet --hard FETCH_HEAD
+        else
+            say "downloading the surf source into $dir"
+            mkdir -p "$(dirname "$dir")"
+            git clone --quiet --depth 1 --filter=blob:none --sparse --branch "$ref" "$repo" "$dir"
+        fi
+        # shellcheck disable=SC2086
+        git -C "$dir" sparse-checkout set $paths
+        [ -x "$dir/game/surf/surf" ] || die "no game/surf in $repo ($ref)"
+        "$dir/game/surf/surf" build
+    }
+
+    if [ -z "${SURF_FROM_SOURCE:-}" ] && [ -n "$pkg" ] && download; then
+        launcher=$app/surf
     else
-        say "downloading surf into $dir"
-        mkdir -p "$(dirname "$dir")"
-        git clone --quiet --depth 1 --filter=blob:none --sparse --branch "$ref" "$repo" "$dir"
+        from_source
+        launcher=$dir/game/surf/surf
     fi
-    # shellcheck disable=SC2086
-    git -C "$dir" sparse-checkout set $paths
-    [ -x "$dir/game/surf/surf" ] || die "no game/surf in $repo ($ref)"
-
-    "$dir/game/surf/surf" build
-    "$dir/game/surf/surf" install
+    "$launcher" install >/dev/null
 
     say "done. Type \`surf\` to play (\`surf here\` plays in this terminal, \`surf help\` lists the rest)."
     case ":$PATH:" in

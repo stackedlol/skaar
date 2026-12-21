@@ -19,6 +19,7 @@ const types = {
   '.ico': 'image/x-icon',
   '.json': 'application/json',
   '': 'text/plain; charset=utf-8', // `surf`, the install script
+  '.ps1': 'text/plain; charset=utf-8', // `surf.ps1`, the Windows one
 };
 const clients = new Set();
 const reloader = "<script>new EventSource('/__reload').onmessage = () => location.reload();</script>";

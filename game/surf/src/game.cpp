@@ -396,9 +396,9 @@ void Game::View(SceneView& sv) const {
         double f = runTime_ * kGhostRate;
         size_t i = static_cast<size_t>(f);
         if (i + 1 < ghost.size()) {
-            float t = static_cast<float>(f - static_cast<double>(i));
+            float k = static_cast<float>(f - static_cast<double>(i));
             sv.ghost = true;
-            sv.ghostOrigin = Lerp(ghost[i].pos, ghost[i + 1].pos, t);
+            sv.ghostOrigin = Lerp(ghost[i].pos, ghost[i + 1].pos, k);
             sv.ghostYaw = ghost[i].yaw;
         }
     }

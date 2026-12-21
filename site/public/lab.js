@@ -732,6 +732,12 @@ addEventListener('pointerdown', (e) => {
 
 const get = document.querySelector('.get');
 const copied = get.querySelector('.copied');
+// Windows gets the PowerShell installer.
+if (/windows/i.test(navigator.userAgentData?.platform || navigator.userAgent)) {
+  get.dataset.copy = 'irm https://skaar.lol/surf.ps1 | iex';
+  get.querySelector('.cmd').textContent = get.dataset.copy;
+  get.querySelector('.prompt').textContent = '>';
+}
 get.addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(get.dataset.copy);
