@@ -22,6 +22,7 @@ const COLORS = [rgba(0xeb, 0xe6, 0xdb, 84), rgba(0xd4, 0xa8, 0x4b, 170)];
 let W = 0;
 let H = 0;
 let F = 1; // focal length in canvas pixels
+let F0 = 1; // the same, before a specimen's zoom
 let image = null;
 let buf = null;
 let zbuf = null;
@@ -61,6 +62,20 @@ function box(x0, y0, z0, x1, y1, z1, alb = 1, col = CREAM) {
   quad(p(1, 0, 0), p(1, 0, 1), p(1, 1, 1), p(1, 1, 0), alb, col); // right
   quad(p(0, 1, 0), p(1, 1, 0), p(1, 1, 1), p(0, 1, 1), alb, col); // top
   quad(p(0, 0, 0), p(0, 0, 1), p(1, 0, 1), p(1, 0, 0), alb, col); // bottom
+}
+
+// A box on its own axes: centre, unit up (u), unit forward (f, perpendicular to u), half sizes across, up, along.
+function obox(cx, cy, cz, ux, uy, uz, fx, fy, fz, a, b, d, alb = 1, col = CREAM) {
+  const rx = uy * fz - uz * fy, ry = uz * fx - ux * fz, rz = ux * fy - uy * fx;
+  const p = (i, j, k) => [cx + rx * a * i + ux * b * j + fx * d * k, cy + ry * a * i + uy * b * j + fy * d * k,
+    cz + rz * a * i + uz * b * j + fz * d * k];
+  const c = [p(-1, -1, -1), p(1, -1, -1), p(1, 1, -1), p(-1, 1, -1), p(-1, -1, 1), p(1, -1, 1), p(1, 1, 1), p(-1, 1, 1)];
+  quad(c[0], c[1], c[2], c[3], alb, col);
+  quad(c[4], c[7], c[6], c[5], alb, col);
+  quad(c[0], c[3], c[7], c[4], alb, col);
+  quad(c[1], c[5], c[6], c[2], alb, col);
+  quad(c[3], c[2], c[6], c[7], alb, col);
+  quad(c[0], c[4], c[5], c[1], alb, col);
 }
 
 // A surf ramp: a long triangular prism, apex up, its faces laid in tiles that alternate in tone.
@@ -115,6 +130,8 @@ const LIGHT = (() => { const v = [-0.5, 0.78, -0.42]; const l = Math.hypot(...v)
 let fogNear = 200;
 let fogFar = 6000;
 let fade = 1; // dissolve between specimens
+let clearA = 0; // geometry nearer than clearA is invisible, fading in by clearB
+let clearB = 0;
 
 // The last frame's view, for hit tests.
 let cyw = 1, syw = 0, cp = 1, sp = 0, cr = 1, sr = 0;
@@ -242,6 +259,7 @@ function raster(ax, ay, az, bx, by, bz, cx, cy, cz, shade, color, fogInv) {
       zbuf[idx] = iz;
       let f = (far - 1 / iz) * fogInv;
       if (f > 1) f = 1;
+      if (clearB > 0) { const g = (1 / iz - clearA) / (clearB - clearA); if (g < 1) f *= g > 0 ? g : 0; }
       buf[idx] = f > 0 && shade * f * f > BAYER[row | (x & 3)] ? color : 0;
     }
   }
@@ -422,59 +440,126 @@ const tac = {
   },
 };
 
-// 04: surf. Ramps fall away into fog; you ride one, fly the gap, catch the next. Your ghost rides ahead in gold.
-// The camera chases from above and outside the slope, so the line of ramps reads.
+// 04: surf. A line of ramps falls away into fog. You carve the near face of each, pop off the end, fly the
+// gap and land on the next; a trail shows the line you took. You're in gold; your ghost rides ahead, pale.
+// A spectator camera flies alongside on a soft spring, so pumps and landings read as weight.
 const surf = {
   fig: 'fig. 04 — surf',
-  fog: [0, 9000],
+  fog: [0, 17000],
+  clear: [700, 1500],
   z: 0,
-  v: 900,
+  v: 1100,
   pump: 0,
   poked: false,
-  L: 1320,
-  RL: 1080,
+  zoom: 1,
+  eye: null,
+  L: 2000, // ramp pitch
+  RL: 1480, // ramp length; the rest of the pitch is the gap you fly
+  DROP: 300, // each ramp sits this much below the last
+  P: 16, // the line repeats every P ramps, so distance can wrap and never lose precision
   ramp(k) {
-    return { x: Math.sin(k * 1.31) * 380 + (hash(k) - 0.5) * 260, y: -k * 220, side: hash(k + 91) > 0.5 ? 1 : -1, hw: 250, ht: 300 };
+    const m = ((k % this.P) + this.P) % this.P;
+    return { x: Math.sin((m / this.P) * Math.PI * 2) * 320, y: -k * this.DROP, hw: 230, ht: 330 };
   },
-  // Where a rider sits on ramp k at distance z.
-  ride(z) {
+  // Where a rider is at distance z: on the near face of a ramp, or in the air between two. phase sets their carve.
+  pose(z, phase) {
     const k = Math.floor(z / this.L);
-    const u = z / this.L - k;
-    const a = this.ramp(k), b = this.ramp(k + 1);
-    const s = smooth(0.6, 1, u);
-    const ax = a.x + a.side * a.hw * 0.42, bx = b.x + b.side * b.hw * 0.42;
-    const ay = a.y + a.ht * 0.58, by = b.y + b.ht * 0.58;
-    return { x: lerp(ax, bx, s), y: lerp(ay, by, s) + Math.sin(s * Math.PI) * 90, lean: lerp(a.side, b.side, s), k };
+    const s = z - k * this.L;
+    const at = (kk, zz) => {
+      const r = this.ramp(kk);
+      const d = (zz - kk * this.L) / this.RL;
+      // How far down the face from the top: a slow carve, then a climb before the pop off the end.
+      const u = 0.46 + 0.15 * Math.sin(zz * 0.0019 + phase) - 0.2 * smooth(0.72, 1, d);
+      return [r.x - r.hw * u, r.y + r.ht * (1 - u)];
+    };
+    if (s <= this.RL) { const [x, y] = at(k, z); return { x, y, z, air: 0 }; }
+    const q = (s - this.RL) / (this.L - this.RL);
+    const [x0, y0] = at(k, k * this.L + this.RL);
+    const [x1, y1] = at(k + 1, (k + 1) * this.L);
+    const air = Math.sin(q * Math.PI);
+    return { x: lerp(x0, x1, smooth(0, 1, q)), y: lerp(y0, y1, q * q) + air * 70, z, air };
   },
+  // A rider stands on the face, leaning into it, and straightens up in the air.
+  rider(p, alb, col) {
+    const r = this.ramp(0);
+    const nl = Math.hypot(r.ht, r.hw);
+    const lean = 0.6 * (1 - p.air);
+    let ux = (-r.ht / nl) * lean, uy = lerp(1, r.hw / nl, lean);
+    const l = Math.hypot(ux, uy); ux /= l; uy /= l;
+    obox(p.x + ux * 40, p.y + uy * 40, p.z, ux, uy, 0, 0, 0, 1, 17, 39, 12, alb, col);
+    obox(p.x + ux * 94, p.y + uy * 94, p.z, ux, uy, 0, 0, 0, 1, 13, 13, 13, alb, col);
+  },
+  // The line a rider took: a ribbon laid on the face behind them, fading out.
+  trail(z, phase, alb, col) {
+    const r = this.ramp(0), nl = Math.hypot(r.ht, r.hw);
+    const nx = (-r.ht / nl) * 3, ny = (r.hw / nl) * 3; // lift off the face
+    const tx = (-r.hw / nl) * 34, ty = (-r.ht / nl) * 34; // width, down the face
+    let a = this.pose(z, phase);
+    for (let i = 1; i <= 30; i++) {
+      const b = this.pose(z - i * 80, phase);
+      const f = alb * (1 - i / 31);
+      quad([a.x + nx, a.y + ny, a.z], [b.x + nx, b.y + ny, b.z], [b.x + nx + tx, b.y + ny + ty, b.z],
+        [a.x + nx + tx, a.y + ny + ty, a.z], f, col);
+      a = b;
+    }
+  },
+  enter() { this.eye = null; },
   frame(t, dt) {
-    this.v = 980 + 260 * Math.sin(t * 0.19) + this.pump;
-    this.pump *= Math.exp(-dt * 0.9);
+    this.v = 1100 + 220 * Math.sin(t * 0.17) + this.pump;
+    this.pump *= Math.exp(-dt * 0.8);
+    // A tall screen's field of view is all height: zoom in there, then widen a little on a pump.
+    this.zoom = (H > W ? 2.2 : 1) * (1 - 0.14 * Math.min(1, this.pump / 600));
     this.z += this.v * dt;
-    const me = this.ride(this.z);
-    for (let j = me.k - 1; j <= me.k + 7; j++) {
+    const span = this.P * this.L;
+    if (this.z > span * 2) {
+      this.z -= span;
+      if (this.eye) { this.eye.z -= span; this.eye.y += this.P * this.DROP; }
+    }
+    const me = this.pose(this.z, 0);
+    const k = Math.floor(this.z / this.L);
+    for (let j = k - 1; j <= k + 8; j++) {
       const r = this.ramp(j);
       const z0 = j * this.L, z1 = z0 + this.RL;
-      wedge(r.x, r.y, z0, z1, r.hw, r.ht, 8, 1);
-      box(r.x - 12, r.y - 2600, z0 + 110, r.x + 12, r.y, z0 + 134, 0.6);
-      box(r.x - 12, r.y - 2600, z1 - 134, r.x + 12, r.y, z1 - 110, 0.6);
+      wedge(r.x, r.y, z0, z1, r.hw, r.ht, 10, 0.46);
+      // A bright edge along the top, so each ramp reads as its own prism.
+      quad([r.x, r.y + r.ht + 1, z0], [r.x, r.y + r.ht + 1, z1], [r.x - r.hw * 0.07, r.y + r.ht * 0.93 + 1, z1],
+        [r.x - r.hw * 0.07, r.y + r.ht * 0.93 + 1, z0], 1);
+      box(r.x - 10, r.y - 2600, z0 + 140, r.x + 10, r.y, z0 + 160, 0.4);
+      box(r.x - 10, r.y - 2600, z1 - 160, r.x + 10, r.y, z1 - 140, 0.4);
     }
-    // You, and your ghost a little ahead in gold.
-    box(me.x - 16, me.y, this.z - 16, me.x + 16, me.y + 72, this.z + 16, 1);
-    const gz = this.z + 520 + Math.sin(t * 0.37) * 260;
-    const g = this.ride(gz);
-    box(g.x - 16, g.y, gz - 16, g.x + 16, g.y + 72, gz + 16, 0.85, GOLD);
-    // A spectator flying alongside, high and to the left, turned a little away so the line runs
-    // up the right of the page instead of through the text.
-    const ahead = this.ride(this.z + 2400);
-    cam.x = me.x - 700;
-    cam.y = me.y + 340;
-    cam.z = this.z - 420;
-    lookAt(ahead.x, ahead.y, this.z + 2400);
-    cam.yaw -= 0.42;
-    cam.pitch += 0.06;
-    cam.roll = 0.03;
+    // Specks hanging in the air, fixed in the world, so speed reads as parallax.
+    const c0 = Math.floor(this.z / 250);
+    for (let c = c0 - 1; c < c0 + 30; c++) {
+      const m = ((c % 128) + 128) % 128;
+      const r = this.ramp(Math.floor((c * 250) / this.L));
+      const x = r.x + (hash(m + 0.3) - 0.35) * 2600, y = r.y + (hash(m + 0.7) - 0.3) * 1800, z = c * 250 + hash(m + 0.9) * 250;
+      quad([x, y, z], [x + 9, y, z], [x + 9, y + 9, z], [x, y + 9, z], 0.8);
+    }
+    // You in gold; your ghost ahead, pale, on its own carve.
+    this.trail(this.z, 0, 1, GOLD);
+    this.rider(me, 1, GOLD);
+    const gz = this.z + 900 + Math.sin(t * 0.29) * 380;
+    this.trail(gz, 2.2, 0.9, CREAM);
+    this.rider(this.pose(gz, 2.2), 0.9, CREAM);
+    // The camera chases from behind, a little left and above, on a spring, turned left of the line
+    // so the line runs off into the fog just right of the text.
+    // On a tall screen the text fills the middle: come closer and put the line in the lower half.
+    const tall = H > W, near = tall ? 0.8 : 1;
+    const want = [me.x - 780 * near, me.y + 700 * near, this.z - 1750 * near];
+    const e = this.eye || (this.eye = { x: want[0], y: want[1], z: want[2] });
+    const kp = 1 - Math.exp(-dt * 2.4);
+    e.x += (want[0] - e.x) * kp;
+    e.y += (want[1] - e.y) * (1 - Math.exp(-dt * 1.6));
+    e.z += (want[2] - e.z) * kp;
+    cam.x = e.x; cam.y = e.y; cam.z = e.z;
+    // Turn with the line ahead, softly, so the curve reads without the camera swinging.
+    const turn = Math.atan2(this.pose(this.z + 6000, 0).x - me.x, 6000) * 0.6;
+    e.yaw = e.yaw === undefined ? turn : e.yaw + (turn - e.yaw) * (1 - Math.exp(-dt * 1.2));
+    cam.yaw = (tall ? 0.2 : -0.27) + e.yaw;
+    cam.pitch = (tall ? 0.27 : -0.27) - (e.y - want[1]) * 0.0002;
+    cam.roll = 0.05 + me.air * 0.025;
   },
-  poke() { this.pump = 520; this.poked = true; },
+  poke() { this.pump = 600; this.poked = true; },
   readout() { return `${fmt(this.v)} ups${this.poked ? '' : ` · ${verb} to pump`}`; },
 };
 
@@ -501,6 +586,8 @@ function draw(dt) {
   cam.yaw += look.x * 0.16;
   cam.pitch -= look.y * 0.1;
   [fogNear, fogFar] = current.fog;
+  [clearA, clearB] = current.clear || [0, 0];
+  F = F0 * (current.zoom ?? 1);
   render();
 }
 
@@ -551,7 +638,8 @@ function resize() {
   image = ctx.createImageData(W, H);
   buf = new Uint32Array(image.data.buffer);
   zbuf = new Float32Array(W * H);
-  F = Math.min((H / 2) / Math.tan((31 * Math.PI) / 180), (W / 2) / Math.tan((50 * Math.PI) / 180));
+  F0 = Math.min((H / 2) / Math.tan((31 * Math.PI) / 180), (W / 2) / Math.tan((50 * Math.PI) / 180));
+  F = F0;
   aim.targets.length = 0;
   current.enter?.();
   draw(0);
