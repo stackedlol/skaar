@@ -134,6 +134,10 @@ public:
     // A surf ramp: a ridge from `a` down to `b`; the faces fall `height` units over `halfWidth` to each side.
     // sides: 0 both, 1 only the left face (+y side of the ridge direction), -1 only the right face.
     void Ramp(const Vec3& a, const Vec3& b, float halfWidth, float height, int mat, int sides = 0);
+    // A curved surf ramp: the ridge runs through `ridge` (top end first) and each face falls `height` over `halfWidth`,
+    // square to the ridge. Neighbouring pieces share their end sections exactly, so the surface has no gap to catch on.
+    // Bend it toward the face you ride: those seams are concave, and a box slides across them.
+    void RampPath(const std::vector<Vec3>& ridge, float halfWidth, float height, int mat);
     void Zone(const Vec3& mins, const Vec3& maxs, ZoneKind kind, int stage = 0);
     int AddSpawn(const Vec3& pos, float yawDeg);
 

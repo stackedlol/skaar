@@ -12,7 +12,7 @@
 #   surf install         put `surf` on your PATH (~/.local/bin/surf)
 #   surf update          get the latest build
 #   surf help            all options (map, sensitivity, fov, ...)
-# Anything else is passed to the game, e.g. `surf --map 3`, `surf window --sens 1.5`.
+# Anything else is passed to the game, e.g. `surf --map 1`, `surf window --sens 1.5`.
 set -eu
 
 # Resolve symlinks so `~/.local/bin/surf` finds the repo.

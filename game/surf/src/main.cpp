@@ -32,7 +32,7 @@ const char* kUsage =
     "usage: surf [options]\n"
     "  (no option)        play in this terminal (kitty graphics if available, else half-blocks)\n"
     "  --window           play in a small always-on-top window (needs SDL2)\n"
-    "  --map N            start on map N (1-4) instead of the menu\n"
+    "  --map 1            skip the menu and start the map\n"
     "  --hud full         start with the full HUD (H switches in game)\n"
     "  --sens S           mouse sensitivity, Source scale (window; default 2.0)\n"
     "  --term-sens S      terminal mouse turn multiplier (default 1.0)\n"
@@ -86,7 +86,7 @@ std::string Fmt(const char* f, double a, double b = 0, double c = 0) {
 
 int SelfTest() {
     std::printf("surf selftest\n");
-    const Map& haze = Maps()[0];
+    const Map& haze = Maps()[0];  // MONO: the overpass, with the start deck and first ramp the checks below stand on
     MoveParams mp;
     const float dt = 1.0f / 128.0f;
 
@@ -277,7 +277,7 @@ int SelfTest() {
         Options o2 = o;
         o2.autopilot = false;
         Game g2(o2);
-        bool files = fs::exists(dir / "best.txt") && fs::exists(dir / "ghost_surf_haze.clip");
+        bool files = fs::exists(dir / "best.txt") && fs::exists(dir / ("ghost_" + Maps()[0].id + ".clip"));
         Check(done && best > 0, "game: a run finishes and counts", Fmt("time %.3f s", best));
         Check(files && g2.Best(0) == g2.Best(0) && g2.Best(0) > 0 && g2.HasGhost(0), "game: PB and ghost load back", dir.string());
         fs::remove_all(dir);
@@ -322,17 +322,20 @@ int SelfTest() {
         AgentStatus b = AgentWatch::ParseTail(tail, 0);
         Check(b.present && !b.working, "agent panel: end of turn reads as your turn", b.working ? "working" : "idle");
     }
-    {  // MONO: HAZE's layout in black and white.
-        const Map* mono = nullptr;
-        for (const Map& m : Maps()) {
-            if (m.id == "surf_mono") mono = &m;
+    {  // MONO: the one map, in greys, with banked ramps whose pieces join without a gap.
+        const Map& mono = Maps()[0];
+        bool grey = mono.pal.mono;
+        for (const Material& mat : mono.mats) grey = grey && R(mat.color) == G(mat.color) && G(mat.color) == B(mat.color);
+        Check(Maps().size() == 1 && grey, ("map " + mono.id + ": the only map, in greys").c_str(), mono.title);
+        float worst = 0, turn = 0;
+        for (size_t i = 1; i < mono.ramps.size(); ++i) {
+            const RampInfo &a = mono.ramps[i - 1], &b = mono.ramps[i];
+            if (Length(b.a - a.b) > 1) continue;  // a new ramp, not the next piece of this one
+            worst = std::max(worst, Length(b.a - a.b));
+            turn += std::fabs(std::remainder(std::atan2(b.b.y - b.a.y, b.b.x - b.a.x) - std::atan2(a.b.y - a.a.y, a.b.x - a.a.x), 2 * kPi));
         }
-        bool grey = mono && mono->pal.mono;
-        for (size_t i = 0; mono && i < mono->mats.size(); ++i) {
-            Rgb c = mono->mats[i].color;
-            grey = grey && R(c) == G(c) && G(c) == B(c);
-        }
-        Check(grey && mono->brushes.size() == Maps()[0].brushes.size(), "map surf_mono: haze in greys", mono ? mono->title : "missing");
+        Check(mono.ramps.size() > 7 && turn > 4.0f && worst < 0.01f, ("map " + mono.id + ": seven ramps, banked into bends").c_str(),
+              Fmt("%.0f pieces, %.1f rad of bends", static_cast<double>(mono.ramps.size()), turn));
     }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;

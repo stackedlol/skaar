@@ -171,11 +171,14 @@ RampHint Map::GuideRamp(const Vec3& pos) const {
         if (len2 < 1) continue;
         Vec3 rel{pos.x - r.a.x, pos.y - r.a.y, 0};
         float t = Dot(rel, along) / len2;
-        if (t < -0.35f || t > 1.02f) continue;
+        // Up to 1000 units short of a ramp (the gap before it) counts as heading for it; only just past its end does.
+        // In units, not fractions of its length, so a short piece of a curved ramp looks as far ahead as a long one.
+        const float len = std::sqrt(len2);
+        if (t * len < -1000 || t > 1.02f) continue;
         Vec3 left = Normalize(Vec3{-along.y, along.x, 0});
         float lateral = Dot(rel, left);
         if (std::fabs(lateral) > r.halfWidth + 700) continue;
-        float score = (t < 0 ? -t * 4000 : 0) + std::fabs(lateral);
+        float score = (t < 0 ? -t * len * 1.4f : 0) + std::fabs(lateral);
         if (score < bestScore) {
             bestScore = score;
             best.ramp = static_cast<int>(i);
@@ -216,6 +219,23 @@ void MapBuilder::Ramp(const Vec3& a, const Vec3& b, float halfWidth, float heigh
     Vec3 r = side * (sides <= 0 ? -halfWidth : 0);
     Hull({a, b, a + l + down, b + l + down, a + r + down, b + r + down}, mat);
     m_.ramps.push_back({a, b, halfWidth, height});
+}
+
+void MapBuilder::RampPath(const std::vector<Vec3>& ridge, float halfWidth, float height, int mat) {
+    const size_t n = ridge.size();
+    if (n < 2) return;
+    // At each point the faces go out square to the ridge there: the average direction of the pieces either side.
+    std::vector<Vec3> side(n);
+    for (size_t i = 0; i < n; ++i) {
+        Vec3 d = ridge[std::min(i + 1, n - 1)] - ridge[i > 0 ? i - 1 : 0];
+        side[i] = Normalize(Vec3{-d.y, d.x, 0}) * halfWidth;
+    }
+    const Vec3 down{0, 0, -height};
+    for (size_t i = 0; i + 1 < n; ++i) {
+        const Vec3 &a = ridge[i], &b = ridge[i + 1];
+        Hull({a, b, a + side[i] + down, b + side[i + 1] + down, a - side[i] + down, b - side[i + 1] + down}, mat);
+        m_.ramps.push_back({a, b, halfWidth, height});
+    }
 }
 
 void MapBuilder::Zone(const Vec3& mins, const Vec3& maxs, ZoneKind kind, int stage) {

@@ -53,11 +53,33 @@ void SlideMove(const Map& map, const MoveParams& mp, Player& pl, float dt) {
     if (pl.onGround) planes[numPlanes++] = pl.groundNormal;  // never turn against the ground plane
     if (Dot(pl.velocity, pl.velocity) > 0) planes[numPlanes++] = Normalize(pl.velocity);  // nor against the original velocity
     float timeLeft = dt;
+    // The ramp under us, if we're surfing: for the seam retry below.
+    Vec3 surfN;
+    bool onRamp = false;
+    if (!pl.onGround) {
+        Trace below = map.TraceBox(pl.origin, pl.origin - Vec3{0, 0, 4}, Player::kMins, Player::kMaxs);
+        onRamp = below.fraction < 1 && !below.startSolid && below.plane.n.z > 0.3f && below.plane.n.z < mp.groundMinNormalZ;
+        surfN = below.plane.n;
+    }
     for (int bump = 0; bump < 4; ++bump) {
         Trace tr = map.TraceBox(pl.origin, pl.origin + pl.velocity * timeLeft, Player::kMins, Player::kMaxs);
         if (tr.allSolid) {
             pl.velocity.z = 0;  // stuck in a brush: don't build up falling speed
             return;
+        }
+        // Curved ramps are built from pieces. Sliding across the seam between two, the box can catch the next piece's
+        // back edge head-on and lose nearly all its speed (the surf "ramp bug"). When a surf move runs into something
+        // head-on, try the same move from a hair above the ramp, and take it if it gets further. A real wall still
+        // stops you: the lifted move hits it too.
+        if (onRamp && tr.fraction < 1 && Dot(tr.plane.n, surfN) < 0.99f && Dot(tr.plane.n, Normalize(pl.velocity)) < -0.3f) {
+            for (float lift : {1.0f, 2.0f, 4.0f}) {
+                Vec3 from = pl.origin + surfN * lift;
+                Trace again = map.TraceBox(from, from + pl.velocity * timeLeft, Player::kMins, Player::kMaxs);
+                if (!again.startSolid && again.fraction > tr.fraction + 0.01f) {
+                    tr = again;
+                    break;
+                }
+            }
         }
         if (tr.fraction > 0) pl.origin = tr.end;
         if (tr.fraction == 1) break;
@@ -70,6 +92,10 @@ void SlideMove(const Map& map, const MoveParams& mp, Player& pl, float dt) {
         int i = 0;
         for (; i < numPlanes; ++i) {
             if (Dot(tr.plane.n, planes[i]) > 0.99f) {
+                // The same plane again, or a near-parallel neighbour (the next piece of a curved ramp, a degree or two
+                // round): slide along this one and nudge off it. Q3 only nudges, which leaves the velocity running into
+                // the neighbour, and you stop dead at the seam.
+                if (Dot(pl.velocity, tr.plane.n) < 0) pl.velocity = ClipVelocity(pl.velocity, tr.plane.n, kOverclip);
                 pl.velocity += tr.plane.n;
                 break;
             }

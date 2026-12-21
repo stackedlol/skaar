@@ -60,18 +60,21 @@ game/surf/surf install      # link it as ~/.local/bin/surf
 game/surf/surf help         # every option
 ```
 
-Options go after the mode: `surf --map 5`, `surf window --sens 1.5`, `surf here --map 4 --hud full`.
+Options go after the mode: `surf --map 1` (skip the menu), `surf window --sens 1.5`, `surf here --hud full`.
 
 ## Maps
 
-1. **HAZE**: an overpass in lavender fog at dawn. Four long, wide surf ramps.
-2. **LOT**: bhop over parking deck pillars at night, in four sprints.
-3. **SODIUM**: a substation in orange fog. Tighter ramps, and a gap in a fence.
-4. **LOGGIA**: white noon haze. Tiled ramps on arched viaducts, bare concrete frames and cypresses in the fog.
-5. **MONO**: HAZE in black and white, like ink on paper. Only the item in your hand keeps its colour.
+**MONO** is the one map: an overpass in black and white, like ink on paper, where only the item in your hand keeps its
+colour. Seven ramps: a long straight one off the start deck, then six banked curves, each turning toward the face you
+ride, so the course snakes left and right down to a landing deck. (The colour maps were cut on 2026-12-21. The course
+changed then too, so it saves under a new name, `surf_mono2`, and older times and ghosts don't carry over.)
 
-Surf maps run at gravity 1000 (LOT stays at 800), so every ramp gives you more speed. The view widens as you speed up,
-and past ~900 ups thin speed lines stream out from where you're heading.
+The curves are built from short straight pieces that share their end sections exactly. The movement code clips against
+each piece's face as you cross the seam, and if a surf move ever runs head-on into the next piece's edge it retries the
+move from a hair above the ramp, so the seams don't catch (the surf "ramp bug").
+
+Surf runs at gravity 1000, so every ramp gives you more speed. The view widens as you speed up, and past ~900 ups thin
+speed lines stream out from where you're heading.
 
 ## Controls
 
@@ -85,16 +88,15 @@ and past ~900 ups thin speed lines stream out from where you're heading.
 | Q / F | next item / inspect it |
 | Esc | menu (Esc again quits) |
 | H | switch the HUD: minimal (timer, a dot, speed) or full (best time, checkpoints, item, speed bar) |
-| 1–5, Enter | pick a map in the menu (or click it in the window) |
+| Enter | start the map from the menu (or click it in the window) |
 | Window only | Tab frees the mouse. Then drag anywhere to move the window, click to play again. `[` `]` opacity, `-` `=` pixel size, edges resize |
 
 ## How it works
 
 - **Surf:** a ramp steeper than ~45° isn't ground. You slide on it, and holding strafe into it turns your fall into
   speed. Aim slightly down the slope.
-- **Bhop (LOT):** hold jump and you hop the moment you land. In the air, strafe and turn the same way at the same time
-  (A + turn left, D + turn right) to gain speed. LOT comes in four sprints. Each one starts from a pad, and every block
-  sits one hop further than the last, so you have to keep gaining speed. If you're too fast, tap S in the air.
+- **Bhop:** hold jump and you hop the moment you land. In the air, strafe and turn the same way at the same time
+  (A + turn left, D + turn right) to gain speed.
 - **Runs:** the timer starts when you leave the start zone, and every finished run counts. Your best run on each map
   plays back as a see-through ghost. Times and ghosts go to `~/.local/share/skaar-surf/` (or `$SURF_HOME`).
 - **Items:** a random item in hand every run (Q cycles, F inspects): eleven knives and five smoke shop items.

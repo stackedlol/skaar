@@ -60,3 +60,6 @@ Checked live the same day: a fresh `curl -fsSL https://skaar.lol/surf | sh` from
   items and redrawing the push dagger and pouch tin.
 - Prebuilt downloads (2026-12-21): `.github/workflows/surf.yml` (new), `game/surf/src/{main,term,agent,window}.cpp` for
   Windows portability only, and one row in `docs/deps.md`.
+- One map (2026-12-21, at the human's request): `game/surf/src/{maps.cpp,world.cpp,world.h,move.cpp,main.cpp}` to cut
+  every map but MONO, give it seven ramps with banked curves (`MapBuilder::RampPath`), look ahead in units in
+  `GuideRamp`, and stop curved-ramp seams from catching in `SlideMove`.
