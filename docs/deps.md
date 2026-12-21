@@ -15,6 +15,7 @@ Licenses are compatible with GPLv2. See each directory.
 | Dependency | Version | License | Where | Why |
 |---|---|---|---|---|
 | nlohmann/json | 3.11.3 (`json.hpp`, sha256 `9bea4c80…103ea6`) | MIT | `code/thirdparty/nlohmann-json-3.11.3/` | JSON parsing for tools (mapc), later scenario files. The brief's stack choice. |
+| SDL2 source | 2.32.8 (`SDL2-2.32.8.tar.gz`, sha256 `0ca83e9c…51c787e`) | zlib | downloaded in CI only (`.github/workflows/surf.yml`) | The same SDL2 version we vendor, built as a static library for the Linux surf downloads so players don't need SDL2 installed. Not in the repo. |
 
 ## Dev tools (not linked)
 | Tool | Why |

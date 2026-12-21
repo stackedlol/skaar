@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#define SDL_MAIN_HANDLED  // our own main(); no SDL2main on Windows
 #include "SDL.h"
 
 namespace surf {
@@ -46,6 +47,7 @@ int RunWindow(Game& game, const FrontOptions& fo) {
     SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_MODE_WARP, "0");
+    SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         std::fprintf(stderr, "surf: SDL_Init failed: %s\n", SDL_GetError());
         return 1;

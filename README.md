@@ -31,15 +31,22 @@ latest version. Expect rough edges; crash reports land in `logs/` (`skaar crash`
 
 ## Play surf
 
-macOS or Linux, one line, no engine build:
+One line, no engine build. macOS or Linux:
 
 ```sh
 curl -fsSL https://skaar.lol/surf | sh
 ```
 
-Then type `surf`. It fetches only the surf folder (about 3 MB), builds it and puts `surf` on
-your PATH. Run it again to update. Already cloned the repo? `game/surf/surf install` does the
-same. Maps and controls: [docs/surf.md](docs/surf.md).
+Windows (PowerShell):
+
+```powershell
+irm https://skaar.lol/surf.ps1 | iex
+```
+
+Then type `surf`. It downloads a ready-made build for your system (macOS universal, Linux
+x86_64 or arm64, Windows x64) and puts `surf` on your PATH. Run it again, or `surf update`, to
+update. Already cloned the repo? `game/surf/surf install` builds and links it from source.
+Maps and controls: [docs/surf.md](docs/surf.md).
 
 ## Developing
 

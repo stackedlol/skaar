@@ -1,8 +1,7 @@
 // This file is part of Skaar. GPLv2 or later.
 // SURF: a surf / bhop micro-game for the terminal and a floating window.
-#include <unistd.h>
-
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -20,6 +19,12 @@
 #include "render.h"
 
 using namespace surf;
+
+#ifdef _WIN32
+// Two kernel32 calls, declared here rather than pulling <windows.h> (and its min/max/near/far macros) into the game.
+extern "C" __declspec(dllimport) unsigned long __stdcall GetConsoleProcessList(unsigned long* list, unsigned long count);
+extern "C" __declspec(dllimport) int __stdcall FreeConsole(void);
+#endif
 
 namespace {
 
@@ -45,6 +50,9 @@ const char* kUsage =
 
 std::string DataDir() {
     if (const char* e = std::getenv("SURF_HOME")) return e;
+#ifdef _WIN32
+    if (const char* l = std::getenv("LOCALAPPDATA")) return std::string(l) + "\\skaar-surf";
+#endif
     if (const char* x = std::getenv("XDG_DATA_HOME")) return std::string(x) + "/skaar-surf";
     if (const char* h = std::getenv("HOME")) return std::string(h) + "/.local/share/skaar-surf";
     return "";
@@ -251,7 +259,7 @@ int SelfTest() {
     }
     {  // The game layer end to end: an autopilot run finishes, saves a PB and its ghost, and both reload.
         namespace fs = std::filesystem;
-        fs::path dir = fs::temp_directory_path() / ("surf-selftest-" + std::to_string(static_cast<long>(::getpid())));
+        fs::path dir = fs::temp_directory_path() / ("surf-selftest-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         fs::remove_all(dir);
         Options o;
         o.dataDir = dir.string();
@@ -333,6 +341,12 @@ int SelfTest() {
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    // Opened from Explorer or the Start menu, Windows gives surf a console of its own. The game is the window, so
+    // let the console go. From a terminal the console is shared (the shell is on it too) and stays.
+    unsigned long procs[2];
+    if (argc == 1 && GetConsoleProcessList(procs, 2) == 1) FreeConsole();
+#endif
     Options opt;
     FrontOptions fo;
     opt.dataDir = DataDir();

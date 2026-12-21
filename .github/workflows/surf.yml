@@ -1,0 +1,139 @@
+# Surf downloads: build the game for macOS (universal), Linux (x86_64, arm64) and Windows (x64), test each build, and
+# publish them to the rolling `surf` release that https://skaar.lol/surf and https://skaar.lol/surf.ps1 install from.
+# Pull requests build and test only. See docs/surf.md and docs/plan-SITE.md.
+name: surf
+on:
+  push:
+    branches: [main]
+    paths: ['game/surf/**', '.github/workflows/surf.yml']
+  pull_request:
+    paths: ['game/surf/**', '.github/workflows/surf.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: surf-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Linux links SDL2 statically, built from the release source (docs/deps.md). X11 and Wayland are loaded at run time.
+  SDL_VERSION: 2.32.8
+  SDL_SHA256: 0ca83e9c9b31e18288c7ec811108e58bac1f1bb5ec6577ad386830eac51c787e
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-universal, os: macos-15 }
+          - { name: linux-x86_64, os: ubuntu-22.04 }
+          - { name: linux-arm64, os: ubuntu-22.04-arm }
+          - { name: windows-x64, os: windows-2022 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            game/surf
+            code/thirdparty/SDL2-2.32.8/include
+            code/thirdparty/libs/macos
+            code/thirdparty/libs/win64
+
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cmake -S game/surf -B build -DCMAKE_BUILD_TYPE=Release -DSURF_WERROR=OFF \
+            -DCMAKE_OSX_ARCHITECTURES='arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          cmake --build build --parallel
+          lipo -archs build/surf | grep -q 'x86_64 arm64'
+
+      - name: SDL2 from source (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxkbcommon-dev \
+            libwayland-dev wayland-protocols libdecor-0-dev libegl1-mesa-dev libgl1-mesa-dev libdrm-dev libgbm-dev
+          curl -fsSL -o sdl.tar.gz "https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL2-$SDL_VERSION.tar.gz"
+          echo "$SDL_SHA256  sdl.tar.gz" | sha256sum -c -
+          tar -xzf sdl.tar.gz
+          cmake -S "SDL2-$SDL_VERSION" -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/sdl" \
+            -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_STATIC_PIC=ON -DSDL_TEST=OFF \
+            -DSDL_AUDIO=OFF -DSDL_JOYSTICK=OFF -DSDL_HAPTIC=OFF -DSDL_HIDAPI=OFF -DSDL_SENSOR=OFF -DSDL_POWER=OFF
+          cmake --build sdl-build
+          cmake --install sdl-build >/dev/null
+
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S game/surf -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSURF_WERROR=OFF -DSURF_PORTABLE=ON \
+            -DCMAKE_PREFIX_PATH="$PWD/sdl"
+          cmake --build build
+          grep -q 'SURF_HAVE_SDL' build/compile_commands.json
+          ldd build/surf
+          if ldd build/surf | grep -E 'SDL|stdc\+\+'; then echo 'surf: not self-contained'; exit 1; fi
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cmake -S game/surf -B build -G 'Visual Studio 17 2022' -A x64 -DSURF_WERROR=OFF
+          cmake --build build --config Release --parallel
+
+      - name: Test
+        run: |
+          bin=build/surf
+          if [ -f build/Release/surf.exe ]; then bin=build/Release/surf.exe; fi
+          "$bin" --selftest
+          "$bin" --shot shot.ppm --res 320x240 --map 1 --item 10
+          test -s shot.ppm
+          "$bin" --help >/dev/null
+          if [ "$RUNNER_OS" = macOS ] && arch -x86_64 /usr/bin/true 2>/dev/null; then
+            arch -x86_64 "$bin" --selftest | tail -1
+          fi
+
+      - name: Package
+        run: |
+          game/surf/package.sh build ${{ matrix.name }} dist
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: surf-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: publish
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Update the `surf` release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum surf-* > SHA256SUMS
+          cat SHA256SUMS
+          notes="Ready-made builds of surf from $GITHUB_SHA. macOS and Linux: \`curl -fsSL https://skaar.lol/surf | sh\`. Windows: \`irm https://skaar.lol/surf.ps1 | iex\`. Source: game/surf, GPLv2 or later."
+          if gh release view surf >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/surf" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh release create surf --target "$GITHUB_SHA" --title 'surf (latest build)' --notes "$notes" --latest=false
+          fi
+          gh release upload surf surf-* SHA256SUMS --clobber
+          gh release edit surf --notes "$notes"

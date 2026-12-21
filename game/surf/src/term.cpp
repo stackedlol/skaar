@@ -5,6 +5,21 @@
 //   Keys:    the kitty keyboard protocol reports key releases, so holding A and turning works like a game.
 //            Without it, a key counts as held while the terminal keeps repeating it.
 //   Mouse:   any-motion SGR mouse reports turn the view; the pointer near the left/right edge keeps turning.
+#include "frontends.h"
+
+#ifdef _WIN32
+// Windows consoles don't have the POSIX terminal calls this frontend is built on, so there `surf` opens the window.
+#include <cstdio>
+
+namespace surf {
+int RunTerminal(Game& game, const FrontOptions& fo) {
+    if (WindowAvailable()) return RunWindow(game, fo);
+    std::fputs("surf: on Windows surf plays in a window, and this build has no SDL2\n", stderr);
+    return 1;
+}
+}  // namespace surf
+#else
+
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -22,8 +37,6 @@
 #include <cstring>
 #include <string>
 #include <vector>
-
-#include "frontends.h"
 
 namespace surf {
 namespace {
@@ -642,3 +655,5 @@ int RunTerminal(Game& game, const FrontOptions& fo) {
 }
 
 }  // namespace surf
+
+#endif  // _WIN32

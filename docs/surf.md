@@ -8,15 +8,36 @@ It builds on its own (a C++20 compiler, plus CMake if you have it; no engine bui
 
 ## Install
 
+macOS or Linux:
+
 ```sh
 curl -fsSL https://skaar.lol/surf | sh
 ```
 
-This needs macOS (with Apple's Command Line Tools) or Linux (git and a C++20 compiler; SDL2 dev files for the window,
-otherwise you get the terminal version). It does a shallow, sparse clone of just `game/surf` and the SDL2 files it needs
-(about 3 MB) into `~/.local/share/skaar-surf-src`, builds it (with CMake if you have it, otherwise with `c++` directly) and
-links `~/.local/bin/surf`. Run it again to update. To uninstall: `rm -rf ~/.local/share/skaar-surf-src ~/.local/bin/surf`.
-The installer is `site/public/surf` in this repo; read it before you pipe it to `sh`.
+This downloads the ready-made build for your system from the repo's rolling
+[`surf` release](https://github.com/stackedlol/skaar/releases/tag/surf), checks its SHA-256, unpacks it into
+`~/.local/share/skaar-surf-app` and links `~/.local/bin/surf`. Nothing else is needed: the macOS build is universal
+(Apple Silicon and Intel, macOS 11+) and the Linux builds (x86_64, arm64; glibc 2.35+, e.g. Ubuntu 22.04, Debian 12,
+Fedora 36 and later) have SDL2 built in. Run it again, or `surf update`, to update. To uninstall:
+`rm -rf ~/.local/share/skaar-surf-app ~/.local/bin/surf`.
+
+With no build for your system (or `SURF_FROM_SOURCE=1`) it builds from source instead: a shallow, sparse clone of just
+`game/surf` and the SDL2 files it needs (about 3 MB) into `~/.local/share/skaar-surf-src`, built with CMake if you have
+it, otherwise with `c++` directly. That needs git and a C++20 compiler (macOS: Apple's Command Line Tools; Linux: SDL2
+dev files for the window, otherwise you get the terminal version).
+
+Windows 10 or 11, in PowerShell:
+
+```powershell
+irm https://skaar.lol/surf.ps1 | iex
+```
+
+This installs the x64 build into `%LOCALAPPDATA%\Programs\skaar-surf`, puts it on your user PATH and adds `surf` to the
+Start menu. No admin rights needed. Run it again to update. On Windows surf plays in the window (the terminal mode needs a
+POSIX terminal); times live in `%LOCALAPPDATA%\skaar-surf`.
+
+The installers are `site/public/surf` and `site/public/surf.ps1` in this repo; read them before you pipe them to a shell.
+`.github/workflows/surf.yml` builds, tests and publishes the downloads on every push to `main` that touches `game/surf`.
 
 ## Play
 

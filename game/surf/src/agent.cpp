@@ -343,6 +343,10 @@ std::string AgentWatch::FindLog() const {
         root = c;
     } else if (const char* h = std::getenv("HOME"); h && *h) {
         root = fs::path(h) / ".claude";
+#ifdef _WIN32
+    } else if (const char* u = std::getenv("USERPROFILE"); u && *u) {
+        root = fs::path(u) / ".claude";
+#endif
     } else {
         return {};
     }

@@ -22,11 +22,24 @@ The human bought **skaar.lol** for this page.
 - Player builds turn off `-Werror` (`SURF_WERROR=OFF`), so a newer compiler's new warning can't break someone's
   install. Dev builds (`cmake -S game/surf ...`) keep it on.
 
+## Prebuilt downloads (macOS, Linux, Windows)
+- `.github/workflows/surf.yml` builds surf on four runners (macOS universal, Linux x86_64 and arm64 on Ubuntu 22.04,
+  Windows x64 with MSVC), runs `--selftest` and a shot on each, packs them with `game/surf/package.sh` and uploads them
+  plus `SHA256SUMS` to the rolling `surf` release (the tag moves to each new build).
+- Linux links SDL2 (built from the 2.32.8 source, X11/Wayland loaded at run time) and libstdc++ statically
+  (`SURF_PORTABLE`), so the binary only needs glibc 2.35+. Windows uses the vendored `SDL2.dll` and the static MSVC
+  runtime. macOS ships the vendored universal dylib next to the binary.
+- `site/public/surf` downloads the build for the machine, checks the hash, smoke-tests it and links it; it falls back to
+  the source build when there's no download. `site/public/surf.ps1` does the same on Windows (user PATH, Start menu).
+  The launcher runs a prebuilt `bin/surf` without building and adds `surf update`.
+- Windows has no terminal mode: `RunTerminal` opens the window there, and a double-clicked `surf.exe` drops its console.
+
 ## Tasks
 1. `site/public/{index.html,style.css,lab.js,mark.png,icon.png,favicon.ico,surf,vercel.json}`, `site/dev.mjs`.
 2. Installer + launcher fallback + `SURF_WERROR`, tested from a scratch clone with and without CMake.
 3. README surf section, `docs/surf.md` install section.
-4. Next: a `skaar surf` subcommand (`scripts/skaar` is skaar-47's).
+4. Prebuilt downloads for macOS, Linux and Windows (above).
+5. Next: a `skaar surf` subcommand (`scripts/skaar` is skaar-47's).
 
 ## Status (2026-12-21)
 Tasks 1–3 done and pushed to `main`. Hosting: the Vercel project `skaar` (GitHub-linked) has Root Directory
@@ -43,3 +56,7 @@ Checked live the same day: a fresh `curl -fsSL https://skaar.lol/surf | sh` from
   `game/surf/CMakeLists.txt`, `docs/surf.md`, for the install work only; and `game/surf/src/main.cpp` for one
   shot-mode flag (`--no-hud`, clean renders of the viewmodel for a local-only item gallery).
 - `README.md` (skaar-31): one new surf section, at the human's request. Nothing else in it changes.
+- Item trim (2026-12-21, at the human's request): `game/surf/src/{render.cpp,render.h,game.cpp}` for removing five
+  items and redrawing the push dagger and pouch tin.
+- Prebuilt downloads (2026-12-21): `.github/workflows/surf.yml` (new), `game/surf/src/{main,term,agent,window}.cpp` for
+  Windows portability only, and one row in `docs/deps.md`.
