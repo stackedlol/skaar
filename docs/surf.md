@@ -1,0 +1,111 @@
+# SURF
+
+A small surf / bhop momentum game that lives next to Skaar. It runs in a terminal, in a small window that stays on top of
+your IDE, or as a floating kitty panel over everything. Find a line down foggy industrial ramps
+and beat your own ghost.
+
+It builds on its own (a C++20 compiler, plus CMake if you have it; no engine build, no new dependencies) and the launcher builds it on first run.
+
+## Install
+
+```sh
+curl -fsSL https://skaar.lol/surf | sh
+```
+
+This needs macOS (with Apple's Command Line Tools) or Linux (git and a C++20 compiler; SDL2 dev files for the window,
+otherwise you get the terminal version). It does a shallow, sparse clone of just `game/surf` and the SDL2 files it needs
+(about 3 MB) into `~/.local/share/skaar-surf-src`, builds it (with CMake if you have it, otherwise with `c++` directly) and
+links `~/.local/bin/surf`. Run it again to update. To uninstall: `rm -rf ~/.local/share/skaar-surf-src ~/.local/bin/surf`.
+The installer is `site/public/surf` in this repo; read it before you pipe it to `sh`.
+
+## Play
+
+From a clone of the repo, `game/surf/surf install` puts the same `surf` command on your PATH (`~/.local/bin/surf`). After that, from any folder:
+
+```sh
+surf                        # open the floating window and get your prompt straight back
+surf stop                   # close it
+surf here                   # play in this terminal instead
+```
+
+Everything else (also works as `game/surf/surf ...` without installing):
+
+```sh
+game/surf/surf window       # the floating window, attached to this terminal
+game/surf/surf overlay      # a floating, see-through kitty panel over every window (kitty 0.42+)
+game/surf/surf demo         # watch the bot play; add `window` or `overlay` to watch it there
+game/surf/surf test         # the self-test (movement, maps, bots, save data)
+game/surf/surf install      # link it as ~/.local/bin/surf
+game/surf/surf help         # every option
+```
+
+Options go after the mode: `surf --map 5`, `surf window --sens 1.5`, `surf here --map 4 --hud full`.
+
+## Maps
+
+1. **HAZE**: an overpass in lavender fog at dawn. Four long, wide surf ramps.
+2. **LOT**: bhop over parking deck pillars at night, in four sprints.
+3. **SODIUM**: a substation in orange fog. Tighter ramps, and a gap in a fence.
+4. **LOGGIA**: white noon haze. Tiled ramps on arched viaducts, bare concrete frames and cypresses in the fog.
+5. **MONO**: HAZE in black and white, like ink on paper. Only the item in your hand keeps its colour.
+
+Surf maps run at gravity 1000 (LOT stays at 800), so every ramp gives you more speed. The view widens as you speed up,
+and past ~900 ups thin speed lines stream out from where you're heading.
+
+## Controls
+
+| Key | |
+|---|---|
+| A / D | strafe. On a ramp, hold the key **into** the ramp (the HUD tells you which). Never W. |
+| W / S | forward / back (on the ground; S in the air brakes hard) |
+| Space (or right mouse in the window, left mouse in the terminal) | jump; hold it to auto-hop |
+| Mouse or ← → ↑ ↓ | look |
+| R | restart the run (new random item) |
+| Q / F | next item / inspect it |
+| Esc | menu (Esc again quits) |
+| H | switch the HUD: minimal (timer, a dot, speed) or full (best time, checkpoints, item, speed bar) |
+| 1–5, Enter | pick a map in the menu (or click it in the window) |
+| Window only | Tab frees the mouse. Then drag anywhere to move the window, click to play again. `[` `]` opacity, `-` `=` pixel size, edges resize |
+
+## How it works
+
+- **Surf:** a ramp steeper than ~45° isn't ground. You slide on it, and holding strafe into it turns your fall into
+  speed. Aim slightly down the slope.
+- **Bhop (LOT):** hold jump and you hop the moment you land. In the air, strafe and turn the same way at the same time
+  (A + turn left, D + turn right) to gain speed. LOT comes in four sprints. Each one starts from a pad, and every block
+  sits one hop further than the last, so you have to keep gaining speed. If you're too fast, tap S in the air.
+- **Runs:** the timer starts when you leave the start zone, and every finished run counts. Your best run on each map
+  plays back as a see-through ghost. Times and ghosts go to `~/.local/share/skaar-surf/` (or `$SURF_HOME`).
+- **Items:** a random item in hand every run (Q cycles, F inspects): fourteen knives and seven smoke shop items.
+- **Knives:** butterfly, karambit, talon,
+  bayonet, flip, gut, bowie, falchion, stiletto, skeleton, navaja, kukri, tanto and push dagger. Each comes up with one
+  of seventeen random finishes: fade, nebula, damascus, case hardened, spiderweb, tiger stripe, blackout, sapphire,
+  marble, chrome, gold, oil slick, emerald, ruby, lava, carbon and arctic. Chrome and gold mirror the map's own sky and
+  ground, oil slick shimmers as it moves, emerald and ruby sparkle, and lava's cracks glow. Every knife twirls into
+  your hand, and the flip knife and navaja flick open. A streak of light slides across the blade as you move, and a
+  glint flashes on the tip. F flips the plain blades to show both sides, spins the butterfly and spins the karambit and
+  talon round their rings. All of it is modelled in code with generic names; no game's models or skins are used.
+- **Smoke shop:** pouch tin, box mod, pod vape, e-rig, bong, flip lighter and glass pipe, in the same seventeen
+  finishes (glass takes them as a tint). F takes a hit from anything you can smoke: it comes up to your face, the bowl
+  or screen lights, the bong bubbles, and you breathe out a cloud. F opens the tin and snaps the lighter shut and back
+  open. Generic shapes and names only, no brands.
+- **Agent panel:** bottom left, a light and two short lines about the Claude Code session next to you. Amber means it's
+  working (the tool it's running and for how long), green means it's waiting on you, and when it finishes mid-run you
+  get "CLAUDE IS DONE". Below that: the model and how full its context is. SURF only reads the newest session log under
+  `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects/`), preferring the one for the folder you started SURF in. It
+  reads, never writes, and nothing leaves your machine. `SURF_AGENT_LOG=<file>` picks a log, `SURF_AGENT=off` hides it.
+
+## Terminals
+
+- **kitty, Ghostty, WezTerm** (kitty graphics protocol): real pixels. kitty and Ghostty also send key releases (the kitty
+  keyboard protocol), so holding keys feels like a game.
+- **Anything else with truecolor:** two pixels per character cell, drawn with half-block characters. A key counts as held while the
+  terminal repeats it, which feels looser, so use `surf window` for serious runs.
+- **tmux:** always half-blocks. Force a mode with `SURF_TERM_MODE=halfblock` or `SURF_TERM_MODE=graphics`.
+- The overlay's size and see-through level can be changed with `SURF_COLS`, `SURF_LINES`, `SURF_OPACITY`.
+
+## Code
+
+`game/surf/` (C++20, GPLv2+): `world` (convex brushes, Q3-style box trace), `move` (QW/Source air movement,
+slide/step move), `maps`, `bot`, `game` (runs, ghost, HUD), `render` (software rasterizer drawn in parallel
+bands, fog, viewmodel, dither), `agent` (reads the agent's session log), `term` / `window` (frontends). See `docs/plan-SURF.md`.

@@ -1,0 +1,141 @@
+#!/bin/sh
+# SURF: surf / bhop micro-game. Builds itself on first run (and after source changes), then plays. GPLv2 or later.
+# New players: curl -fsSL https://skaar.lol/surf | sh   (fetches just this folder, builds it, adds `surf`)
+#   surf                 open the floating window (always on top) and give the prompt straight back
+#   surf here            play in this terminal instead
+#   surf stop            close the floating window
+#   surf window          the floating window, attached to this terminal
+#   surf overlay         a floating kitty panel over every other window (kitty 0.42+); run again to hide/show
+#   surf demo            watch the bot play (add `window` or `overlay` to watch it there)
+#   surf test            the movement and game self-test
+#   surf build           rebuild
+#   surf install         put `surf` on your PATH (~/.local/bin/surf)
+#   surf help            all options (map, sensitivity, fov, ...)
+# Anything else is passed to the game, e.g. `surf --map 3`, `surf window --sens 1.5`.
+set -eu
+
+# Resolve symlinks so `~/.local/bin/surf` finds the repo.
+self=$0
+while [ -L "$self" ]; do
+    link=$(readlink "$self")
+    case $link in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
+done
+HERE=$(CDPATH= cd -- "$(dirname -- "$self")" && pwd)
+REPO=$(CDPATH= cd -- "$HERE/../.." && pwd)
+BUILD=${SURF_BUILD_DIR:-$REPO/build-surf}
+BIN=$BUILD/surf
+
+build() {
+    if ! command -v cmake >/dev/null 2>&1; then build_direct; return; fi
+    gen=
+    command -v ninja >/dev/null 2>&1 && gen="-G Ninja"
+    if [ ! -f "$BUILD/CMakeCache.txt" ]; then
+        echo "surf: building (first run, ~20 s)..." >&2
+        # Player builds don't stop on warnings (a newer compiler may add some); dev builds via cmake keep -Werror.
+        # shellcheck disable=SC2086
+        cmake -S "$HERE" -B "$BUILD" $gen -DCMAKE_BUILD_TYPE=Release -DSURF_WERROR=OFF >/dev/null
+    fi
+    cmake --build "$BUILD" >/dev/null || cmake --build "$BUILD"
+}
+
+# No CMake: compile with the system C++ compiler, the same sources and SDL2 choice as CMakeLists.txt.
+build_direct() {
+    cxx=${CXX:-c++}
+    command -v "$cxx" >/dev/null 2>&1 || { echo "surf: needs a C++20 compiler (macOS: xcode-select --install)" >&2; exit 1; }
+    echo "surf: building with $cxx (first run, about a minute)..." >&2
+    mkdir -p "$BUILD/obj"
+    flags="-std=c++20 -O3 -DNDEBUG -Wall -Wextra -pthread"
+    sdl_inc= sdl_lib= sdl_cflags= sdl_libs=
+    dylib=$REPO/code/thirdparty/libs/macos/libSDL2-2.0.0.dylib
+    if [ "$(uname -s)" = Darwin ] && [ -f "$dylib" ]; then
+        flags="$flags -DSURF_HAVE_SDL=1"
+        sdl_inc=$REPO/code/thirdparty/SDL2-2.32.8/include
+        sdl_lib=$dylib
+        cp "$dylib" "$BUILD/"   # its install name is @executable_path/libSDL2-2.0.0.dylib
+    elif command -v sdl2-config >/dev/null 2>&1; then
+        flags="$flags -DSURF_HAVE_SDL=1"
+        sdl_cflags=$(sdl2-config --cflags)
+        sdl_libs=$(sdl2-config --libs)
+    else
+        echo "surf: no SDL2 found, building the terminal version only" >&2
+    fi
+    pids=
+    for src in "$HERE"/src/*.cpp; do
+        obj=$BUILD/obj/$(basename "$src" .cpp).o
+        # shellcheck disable=SC2086
+        "$cxx" $flags $sdl_cflags ${sdl_inc:+"-I$sdl_inc"} -c "$src" -o "$obj" &
+        pids="$pids $!"
+    done
+    ok=1
+    for p in $pids; do wait "$p" || ok=0; done
+    [ "$ok" = 1 ] || { echo "surf: build failed" >&2; exit 1; }
+    # shellcheck disable=SC2086
+    "$cxx" -pthread "$BUILD"/obj/*.o ${sdl_lib:+"$sdl_lib"} $sdl_libs -o "$BIN"
+}
+
+stale() {
+    [ ! -x "$BIN" ] && return 0
+    [ -n "$(find "$HERE/src" "$HERE/CMakeLists.txt" -newer "$BIN" 2>/dev/null | head -1)" ]
+}
+
+overlay() {
+    kitten=$(command -v kitten 2>/dev/null || true)
+    [ -z "$kitten" ] && [ -x /Applications/kitty.app/Contents/MacOS/kitten ] && kitten=/Applications/kitty.app/Contents/MacOS/kitten
+    if [ -z "$kitten" ]; then
+        echo "surf: overlay needs kitty (https://sw.kovidgoyal.net/kitty). Try \`surf window\` instead." >&2
+        exit 1
+    fi
+    # A floating, slightly see-through kitty panel centred over everything, running the game.
+    exec "$kitten" quick-access-terminal --instance-group surf \
+        -o edge=center-sized -o columns="${SURF_COLS:-60}" -o lines="${SURF_LINES:-30}" \
+        -o background_opacity="${SURF_OPACITY:-0.92}" -o hide_on_focus_loss=no \
+        "$BIN" "$@"
+}
+
+cmd=${1:-}
+case $cmd in
+    build) build; echo "surf: built $BIN"; exit 0 ;;
+    install)
+        mkdir -p "$HOME/.local/bin"
+        ln -sf "$HERE/surf" "$HOME/.local/bin/surf"
+        echo "surf: linked ~/.local/bin/surf -> $HERE/surf"
+        case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "surf: add ~/.local/bin to your PATH to type \`surf\` anywhere" ;; esac
+        exit 0 ;;
+    stop)
+        if pkill -f -- "$BIN --window" 2>/dev/null; then echo "surf: closed"; else echo "surf: not running"; fi
+        exit 0 ;;
+esac
+
+# Can this session open a window? (macOS always; elsewhere it needs a display.)
+has_display() {
+    [ "$(uname -s)" = Darwin ] && [ -z "${SSH_CONNECTION:-}" ] && return 0
+    [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]
+}
+
+stale && build
+
+case $cmd in
+    ""|--map|--sens|--fov|--hud|--size|--scale|--opacity)
+        # Plain `surf`: the floating window, detached from this terminal, so you keep your prompt.
+        if ! has_display || ! "$BIN" --has-window 2>/dev/null; then exec "$BIN" "$@"; fi
+        if pgrep -f -- "$BIN --window" >/dev/null 2>&1; then
+            echo "surf: already open (top right). \`surf stop\` closes it."
+            exit 0
+        fi
+        nohup "$BIN" --window "$@" >/dev/null 2>&1 &
+        echo "surf: open. Click to play, Tab frees the mouse (then drag to move), \`surf stop\` closes it."
+        exit 0 ;;
+    here|term|terminal) shift; exec "$BIN" "$@" ;;
+    window|float) shift; exec "$BIN" --window "$@" ;;
+    overlay) shift; overlay "$@" ;;
+    demo)
+        shift
+        case ${1:-} in
+            window|float) shift; exec "$BIN" --window --demo "$@" ;;
+            overlay) shift; overlay --demo "$@" ;;
+            *) exec "$BIN" --demo "$@" ;;
+        esac ;;
+    test) shift; exec "$BIN" --selftest "$@" ;;
+    help|-h|--help) sed -n '2,14p' "$self" | sed 's/^# \{0,1\}//'; echo; exec "$BIN" --help ;;
+    *) exec "$BIN" "$@" ;;
+esac
