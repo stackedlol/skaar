@@ -5,11 +5,9 @@
 const canvas = document.getElementById('lab');
 const ctx = canvas.getContext('2d');
 const figEl = document.getElementById('fig');
-const readoutEl = document.getElementById('readout');
 const panel = document.querySelector('.panel');
 const mark = document.querySelector('.mark');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const verb = matchMedia('(pointer: coarse)').matches ? 'tap' : 'click';
 
 // ---------------------------------------------------------------- pixels
 
@@ -270,7 +268,6 @@ function raster(ax, ay, az, bx, by, bz, cx, cy, cz, shade, color, fogInv) {
 const hash = (k) => { const x = Math.sin(k * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
-const fmt = (n) => Math.round(n).toLocaleString('en-US');
 // Half the panel's width in canvas pixels, so targets spawn beside the text, not under it.
 const panelHalf = () => ((panel.getBoundingClientRect().width / 2 + 24) * W) / innerWidth;
 
@@ -332,10 +329,6 @@ const aim = {
       if ((sx - p.x) ** 2 + (sy - p.y) ** 2 <= r * r) { g.pop = 1; this.hits++; return; }
     }
   },
-  readout() {
-    if (!this.shots) return `${verb} the spheres`;
-    return `hits ${this.hits} · ${Math.round((100 * this.hits) / this.shots)}%`;
-  },
 };
 
 // 02: movement lab. Bunny hops down a parking deck; click to double jump.
@@ -345,7 +338,6 @@ const move = {
   z: 0,
   v: 480,
   boost: 0,
-  poked: false,
   top: (k) => -64 - hash(k) * 36,
   frame(t, dt) {
     const GAP = 340;
@@ -372,8 +364,7 @@ const move = {
     cam.pitch = -0.2;
     cam.roll = -0.045 * Math.cos(phase);
   },
-  poke() { this.boost = 70; this.poked = true; },
-  readout() { return `${fmt(this.v)} ups${this.poked ? '' : ` · ${verb} to double jump`}`; },
+  poke() { this.boost = 70; },
 };
 
 // 03: tac range. Dummies down a lane; click to fire. The view kicks up, then sways. A headshot, and every
@@ -485,10 +476,6 @@ const tac = {
     this.sway += n < 9 ? 0 : Math.sin(n * 0.8) * 0.012;
     if (--this.ammo === 0) this.reload = 1.6;
   },
-  readout() {
-    if (!this.shots) return `${verb} to fire`;
-    return this.reload > 0 ? `reloading · hits ${this.hits}` : `${this.ammo} / 30 · hits ${this.hits}`;
-  },
 };
 
 // 04: surf. A line of ramps falls away into fog. You carve the near face of each, pop off the end, fly the
@@ -501,7 +488,6 @@ const surf = {
   z: 0,
   v: 1100,
   pump: 0,
-  poked: false,
   zoom: 1,
   eye: null,
   L: 2000, // ramp pitch
@@ -628,8 +614,7 @@ const surf = {
     cam.pitch = (tall ? 0.27 : -0.27) + Math.max(-0.06, Math.min(0.06, e.vy * 0.0001));
     cam.roll = 0.05 + me.air * 0.025;
   },
-  poke() { this.pump = 600; this.poked = true; },
-  readout() { return `${fmt(this.v)} ups${this.poked ? '' : ` · ${verb} to pump`}`; },
+  poke() { this.pump = 600; },
 };
 
 const scenes = { aim, move, tac, surf };
@@ -665,7 +650,6 @@ function hud(force) {
   if (!force && now - hudAt < 120) return;
   hudAt = now;
   figEl.textContent = (pending || current).fig;
-  readoutEl.textContent = current.readout();
 }
 
 function step(now) {

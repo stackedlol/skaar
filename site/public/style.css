@@ -224,30 +224,7 @@ h1 {
 
 a:focus-visible, .list li:focus-visible { outline: 1px solid var(--gold); outline-offset: 3px; }
 
-/* A placard in the top-left corner, the same voice as the readout below. */
-.status {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 1;
-  padding: 1.1rem 1.4rem;
-  font: 11px/1 var(--mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--faint);
-  pointer-events: none;
-}
-
-.status .dot {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  margin-right: 0.7em;
-  vertical-align: 0.12em;
-  background: var(--gold);
-}
-
-/* The lab's corner readout: figure on the left, a live number on the right. */
+/* The lab's corner label: which figure is showing. */
 .hud {
   position: fixed;
   left: 0;
@@ -273,7 +250,7 @@ a:focus-visible, .list li:focus-visible { outline: 1px solid var(--gold); outlin
   .list { font-size: 0.95rem; }
   .get { font-size: 11px; }
   .mark { height: 84px; }
-  .hud, .status { padding: 0.9rem 1rem; font-size: 10px; letter-spacing: 0.1em; }
+  .hud { padding: 0.9rem 1rem; font-size: 10px; letter-spacing: 0.1em; }
 }
 
 @media (prefers-reduced-motion: reduce) {
